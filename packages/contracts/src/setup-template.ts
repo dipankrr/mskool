@@ -278,7 +278,7 @@ export const starterFees = (): TemplateDraft["fees"] => ({
   lateFee: null,
   types: [
     { name: "Tuition Fee", category: "regular", frequency: "monthly", whoPays: "everyone" },
-    { name: "Admission Fee", category: "one_time", frequency: "once", whoPays: "new_students" },
+    { name: "Admission Fee", category: "one_time", frequency: "once", whoPays: "new_students", partOfAdmission: true },
   ],
   plans: [],
 });
@@ -463,6 +463,8 @@ export const templateDraftSchema = z.object({
           shortCode: z.string().max(20).nullish(),
           description: z.string().max(255).nullish(),
           taxPercentage: z.number().min(0).max(100).nullish(),
+          /** Prints with the admission fees on the admission slip (ADR-133). */
+          partOfAdmission: z.boolean().optional(),
           /** What a new amount of this type gets; a class's own line can differ. */
           frequency: z.enum(FEE_FREQUENCIES),
           whoPays: z.enum(["everyone", "new_students"]),

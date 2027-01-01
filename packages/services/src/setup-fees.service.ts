@@ -152,6 +152,7 @@ export const setupFeesService = {
       types.push({
         name: headName.get(h.id)!,
         category: h.category,
+        ...(h.partOfAdmission ? { partOfAdmission: true } : {}),
         shortCode: h.shortCode,
         description: h.description,
         taxPercentage: h.isTaxable && h.taxPercentage !== null ? Number(h.taxPercentage) : null,
@@ -280,6 +281,7 @@ export const setupFeesService = {
               shortCode: t.shortCode || null,
               description: t.description || null,
               category: t.category,
+              partOfAdmission: t.partOfAdmission ?? false,
               isTaxable: t.taxPercentage != null,
               taxPercentage: t.taxPercentage != null ? String(t.taxPercentage) : null,
               createdBy: userId,

@@ -2,7 +2,7 @@ import type { AdmissionSlipFees, AdmissionSlipLayout } from "@repo/contracts";
 import { FAMILY_APP_HOST } from "../family-app-link";
 import { A4, esc, longDate } from "../fee-documents/html";
 import { isThermal } from "../fee-documents/thermal";
-import { admissionTable, CAPACITY, fitColumns, fitSlip, OTHER_FEES_NOTE, plainAmount, type AdmissionTable, type FontStep, type SlipFeeItem, type SlipLine } from "./lines";
+import { admissionTable, CAPACITY, fitColumns, fitSlip, plainAmount, type AdmissionTable, type FontStep, type SlipFeeItem, type SlipLine } from "./lines";
 import { renderThermalSlips } from "./thermal";
 
 /**
@@ -69,6 +69,8 @@ export type SlipRenderInput = {
   students: SlipStudent[];
   layout: AdmissionSlipLayout;
   fees: AdmissionSlipFees;
+  /** With "admission_only": the first billed month as well. */
+  firstMonth?: boolean;
   today: string;
   /** The app's link as an SVG QR, or null to leave the app box out. */
   appQrSvg: string | null;
@@ -336,10 +338,10 @@ function admissionBlock(
           .join("")}</table>`,
     )
     .join("");
-  return `${feesHeading(input, student, table.title ?? "Admission fees", full)}<div style="font-size:${fit.font}pt"><div class="cols">${columns}</div><div class="sum"><span>Total ${total(
+  return `${feesHeading(input, student, table.title, full)}<div style="font-size:${fit.font}pt"><div class="cols">${columns}</div><div class="sum"><span>Total ${total(
     table.total,
   )}</span><span>Received ${total(table.paid)}</span><span>Balance ${total(table.balance)}</span></div></div>${
-    table.others ? `<div class="left">${OTHER_FEES_NOTE}</div>` : ""
+    table.note ? `<div class="left">${table.note}</div>` : ""
   }`;
 }
 
@@ -419,7 +421,7 @@ function feesOf(
   layout: "two" | "one",
 ): { paper: "half"; html: string } | { paper: "full"; pages: string[] } {
   if (input.fees === "admission_only") {
-    const table = admissionTable(student.items, input.today);
+    const table = admissionTable(student.items, input.today, input.firstMonth);
     const half = layout === "two" ? fitColumns(table.rows.length, CAPACITY.half) : null;
     if (half) return { paper: "half", html: admissionBlock(input, student, table, half, false) };
     const full = fitColumns(table.rows.length, CAPACITY.full) ?? { columns: 4, font: 8 as const };

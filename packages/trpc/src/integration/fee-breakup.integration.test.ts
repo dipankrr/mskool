@@ -28,7 +28,7 @@ const PARTS = [
   { name: "Development", amount: "2000" },
 ];
 
-type W = { scope: DataScope; yearId: string; classId: string; otherClassId: string; adminId: string; today: string; planId: string; admissionLine: string; tuitionLine: string };
+type W = { scope: DataScope; yearId: string; classId: string; otherClassId: string; adminId: string; today: string; planId: string; admissionLine: string; tuitionLine: string; admissionHead: string; picnicHead: string };
 const w = {} as W;
 let n = 0;
 
@@ -60,8 +60,8 @@ const pay = (studentId: string, allocations: { installmentId: string; amount: st
     { studentId, academicYearId: w.yearId, paymentDate: w.today, paymentMode: "cash", allocations } as Parameters<typeof feesCollectionService.recordPayment>[1],
     w.adminId,
   );
-const slip = async (studentId: string, fees: "admission_only" | "admission" = "admission_only") =>
-  (await admissionSlipService.document(w.scope, { studentIds: [studentId], layout: "two", fees } as Parameters<typeof admissionSlipService.document>[1], true, { userId: w.adminId, canIssueCodes: false })).html;
+const slip = async (studentId: string, fees: "admission_only" | "admission" = "admission_only", firstMonth = false) =>
+  (await admissionSlipService.document(w.scope, { studentIds: [studentId], layout: "two", fees, firstMonth } as Parameters<typeof admissionSlipService.document>[1], true, { userId: w.adminId, canIssueCodes: false })).html;
 const receipt = async (payment: unknown) => {
   const p = payment as { id?: string; payment?: { id: string } };
   return (await feeDocumentsService.receipt(w.scope, (p.payment?.id ?? p.id)!, "a4_full"))!.html;
@@ -89,7 +89,9 @@ beforeAll(async () => {
   const a = await feesService.createFeeStructureLine(scope, plan.id, { feeHeadId: admission, frequency: "once", amount: "5000", breakup: PARTS });
   await feesService.createFeeStructureLine(scope, plan.id, { feeHeadId: joining, frequency: "once", amount: "1000", whoPays: "new_students" });
   const t = await feesService.createFeeStructureLine(scope, plan.id, { feeHeadId: tuition, frequency: "monthly", amount: "1500" });
-  Object.assign(w, { scope, yearId: year!.id, classId: klass.id, otherClassId: other.id, adminId: admin!.id, today, planId: plan.id, admissionLine: a.id, tuitionLine: t.id });
+  // Once, due straight away, and nothing to do with joining.
+  const picnic = await head("Picnic", "one_time");
+  Object.assign(w, { picnicHead: picnic, admissionHead: admission, scope, yearId: year!.id, classId: klass.id, otherClassId: other.id, adminId: admin!.id, today, planId: plan.id, admissionLine: a.id, tuitionLine: t.id });
 }, 120_000);
 
 describe("a fee's breakup", () => {
@@ -107,6 +109,14 @@ describe("a fee's breakup", () => {
     expect(old).toContain("Total ₹5,000");
     expect(old).not.toContain("New join fee");
     expect(await slip(await admit(true), "admission")).toContain("Registration 500 · Library 1,000");
+  });
+
+  it("adds the first billed month on request, and only that one", async () => {
+    const html = await slip(await admit(true), "admission_only", true);
+    expect(html).toContain("Admission and first month");
+    expect(html.match(/Tuition, [A-Z][a-z]+/g)).toHaveLength(2); // one a copy
+    expect(html).toContain("Total ₹7,500");
+    expect(html).toContain("Later fees are not shown here.");
   });
 
   it("receipts: whole, part, and the rest later", async () => {
@@ -170,5 +180,18 @@ describe("a fee's breakup", () => {
     const [assignment] = await db.select().from(studentFeeAssignments).where(and(eq(studentFeeAssignments.studentId, owing)));
     expect(assignment!.feeStructureId).toBe(w.planId);
     expect((await db.select().from(students).where(eq(students.id, owing))).length).toBe(1);
+  });
+
+  it("marked fee types replace the guess: the picnic stays off, billing is the same", async () => {
+    await feesService.createFeeStructureLine(w.scope, w.planId, { feeHeadId: w.picnicHead, frequency: "once", amount: "400" });
+    const kid = await admit(true);
+    const before = await duesOf(kid);
+    expect(await slip(kid)).toContain("Picnic");
+    await feesService.updateFeeHead(w.scope, w.admissionHead, { partOfAdmission: true });
+    const html = await slip(kid);
+    expect(html).not.toContain("Picnic");
+    expect(html).toContain("New join fee");
+    expect(html).toContain("Total ₹6,200");
+    expect(await duesOf(kid)).toEqual(before);
   });
 });

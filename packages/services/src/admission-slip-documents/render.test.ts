@@ -199,6 +199,33 @@ describe("admission fees only (ADR-133)", () => {
     expect(html).not.toContain("Exam Fee");
   });
 
+  it("once the school marks its admission fees, only those and new-student fees print", () => {
+    const picnic = { ...due("Picnic", "2026-12-03", 500, 500), once: true };
+    const annual = { ...due("Annual Fee", "2026-12-03", 2000), once: true, parts: parts(2, 1000) };
+    const { html } = print([{ ...session, admission: true }, annual, picnic, joining]);
+    expect(html).not.toContain("Picnic");
+    expect(html).not.toContain("Annual Fee");
+    expect(html).toContain("Total ₹6,000");
+    // Marked, and still to come: it prints all the same.
+    const later = { ...due("Admission Fee", "2027-03-01", 5000), once: true, admission: true };
+    expect(print([later, picnic]).html).toContain("Total ₹5,000");
+  });
+
+  it("the first month on request: every repeating fee of that month, one total, nothing later", () => {
+    const monthly = (name: string, m: number, year: number, amount: number): SlipFeeItem => ({ ...due(name, `${year}-${String(m).padStart(2, "0")}-05`, amount, 0, m), period: m === 12 ? "December" : "January", periodYear: year, repeats: true });
+    const items = [session, joining, monthly("Tuition", 12, 2026, 1500), monthly("Bus", 12, 2026, 700), monthly("Tuition", 1, 2027, 1500), { ...due("Broken window", "2026-12-04", 300), repeats: false }];
+    const { html } = print(items, { firstMonth: true });
+    expect(html).toContain("Admission and first month");
+    expect(count(html, "Tuition, December")).toBe(2);
+    expect(html).toContain("Bus, December");
+    expect(html).not.toContain("January");
+    expect(html).not.toContain("Broken window");
+    expect(html).toContain("Total ₹8,200");
+    expect(html).toContain("Later fees are not shown here.");
+    expect(print(items).html).not.toContain("Tuition");
+    expect(print(items, { firstMonth: true, layout: "thermal_58" }).html).toContain("₹8,200");
+  });
+
   it("on a roll too, and under the fee in the other choices", () => {
     const roll = print([session, joining, tuition], { layout: "thermal_58" }).html;
     expect(roll).toContain("Part 5");

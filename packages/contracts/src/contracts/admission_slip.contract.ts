@@ -67,7 +67,7 @@ export const admissionSlipSummarySchema = z.object({
       receiptsToday: z.array(z.string()),
       lines: z.object({ admission_only: z.number().int(), admission: z.number().int(), instalments: z.number().int() }),
       /** Whether two copies on half A4 can hold each choice; when not, that student prints a full page. */
-      fitsHalf: z.object({ admission_only: z.boolean(), admission: z.boolean(), instalments: z.boolean() }),
+      fitsHalf: z.object({ admission_only: z.boolean(), admission_first_month: z.boolean(), admission: z.boolean(), instalments: z.boolean() }),
     })
     .nullable(),
 });
@@ -110,6 +110,8 @@ export const admissionSlipDocumentInput = z.object({
   studentIds: z.array(z.uuid()).min(1).max(ADMISSION_SLIP_PRINT_LIMIT),
   layout: admissionSlipLayoutSchema,
   fees: admissionSlipFeesSchema,
+  /** With `admission_only`: the student's first billed month too, in the same total. */
+  firstMonth: z.boolean().optional(),
   /** Left out by phones on an older version: no code. */
   code: admissionSlipCodeSchema.optional(),
   /** Codes this caller was given for these slips, to print again unchanged. */

@@ -35,6 +35,10 @@ export type SlipFeeItem = {
   once?: boolean;
   /** Only new students pay it. */
   newOnly?: boolean;
+  /** The school marked its fee type "Part of admission fees". */
+  admission?: boolean;
+  /** One of the plan's monthly, quarterly or term fees, or a service; not a one-off charge. */
+  repeats?: boolean;
   /** What it is made of (ADR-133). Adds up to the price before any discount. */
   parts?: SlipPart[] | null;
   /** Taken off the price already: `amount` is what is left. */
@@ -229,39 +233,58 @@ export function fontFor(count: number, room: Record<FontStep, number>): FontStep
 // ---------------------------------------------------------------------------
 
 /**
- * The fees a family pays for joining: charged once, and either for new
- * students, with a breakup, paid, or due by now. Someone admitted before the
- * session starts has nothing due yet, so the first one-time fees count as due.
+ * The fees a family pays for joining, all charged once: the ones the school
+ * marked, and any for new students only. With none marked it goes by what each
+ * fee looks like: has a breakup, is paid, or is due by now. Someone admitted
+ * before the session starts has nothing due yet, so the first one-time fees
+ * count as due.
  */
 export function admissionItems(items: readonly SlipFeeItem[], today: string): SlipFeeItem[] {
   const once = items.filter((item) => item.once && !item.previous);
   const first = once.reduce((min, item) => (item.dueDate && (!min || item.dueDate < min) ? item.dueDate : min), "");
   const by = first > today ? first : today;
+  const marked = once.some((item) => item.admission);
   return once
-    .filter((item) => item.newOnly || item.parts?.length || item.paid > 0n || (item.dueDate !== null && item.dueDate <= by))
+    .filter((item) => (marked ? item.admission || item.newOnly : item.newOnly || item.parts?.length || item.paid > 0n || (item.dueDate !== null && item.dueDate <= by)))
     .sort((a, b) => Number(Boolean(a.newOnly)) - Number(Boolean(b.newOnly)) || byDue(a, b));
+}
+
+/** The month a repeating fee belongs to: its own, or the one it falls due in. */
+const monthOf = (item: SlipFeeItem): string =>
+  item.periodYear && item.periodMonth
+    ? `${item.periodYear}-${String(item.periodMonth).padStart(2, "0")}`
+    : (item.dueDate ?? "9999-12").slice(0, 7);
+
+/** The first month this student is billed for: tuition, lab, bus, and a quarter or term that starts in it. */
+export function firstMonthItems(items: readonly SlipFeeItem[]): SlipFeeItem[] {
+  const repeating = items.filter((item) => item.repeats && !item.previous && item.amount > 0n);
+  const first = repeating.map(monthOf).sort()[0];
+  return repeating.filter((item) => monthOf(item) === first).sort(byDue);
 }
 
 /** What a slip of admission fees alone must say, or a parent takes it for the whole year. */
 export const OTHER_FEES_NOTE = "Monthly and other fees are not shown here.";
+export const LATER_FEES_NOTE = "Later fees are not shown here.";
 
 /** One row of the admission fees table. A heading has no amount. */
 export type AdmissionRow = { label: string; amount: bigint | null };
 
 export type AdmissionTable = {
-  /** The one fee that has a breakup names the table; null when none or several do. */
-  title: string | null;
+  /** The one fee that has a breakup names the table. */
+  title: string;
   rows: AdmissionRow[];
   total: bigint;
   paid: bigint;
   balance: bigint;
-  /** Fees of the session this table leaves out. */
-  others: boolean;
+  /** Said under the table when it leaves out fees of the session. */
+  note: string | null;
 };
 
 /** The parts as rows, then fees without a breakup, then what was taken off. The rows always add up to the total. */
-export function admissionTable(items: readonly SlipFeeItem[], today: string): AdmissionTable {
-  const mine = admissionItems(items, today);
+export function admissionTable(items: readonly SlipFeeItem[], today: string, firstMonth = false): AdmissionTable {
+  const joining = admissionItems(items, today);
+  const month = firstMonth ? firstMonthItems(items) : [];
+  const mine = [...joining, ...month];
   const split = mine.filter((item) => item.parts?.length);
   const rows: AdmissionRow[] = [];
   for (const item of [...split, ...mine.filter((one) => !one.parts?.length)]) {
@@ -269,19 +292,19 @@ export function admissionTable(items: readonly SlipFeeItem[], today: string): Ad
       if (split.length > 1) rows.push({ label: item.headName, amount: null });
       rows.push(...item.parts.map((part) => ({ label: part.name, amount: part.amount })));
       if (item.discount) rows.push({ label: "Discount", amount: -item.discount });
-    } else rows.push({ label: item.headName, amount: item.amount });
+    } else rows.push({ label: item.period ? `${item.headName}, ${item.period}` : item.headName, amount: item.amount });
     const off = item.amount - item.paid - item.balance;
     if (off !== 0n) rows.push({ label: split.length > 1 || mine.length > 1 ? `${item.headName} waived` : "Waived", amount: -off });
   }
   const paid = mine.reduce((sum, item) => sum + item.paid, 0n);
   const balance = mine.reduce((sum, item) => sum + item.balance, 0n);
   return {
-    title: split.length === 1 ? split[0]!.headName : null,
+    title: month.length ? "Admission and first month" : split.length === 1 ? split[0]!.headName : "Admission fees",
     rows,
     total: paid + balance,
     paid,
     balance,
-    others: mine.length < items.length,
+    note: mine.length === items.length ? null : month.length ? LATER_FEES_NOTE : OTHER_FEES_NOTE,
   };
 }
 
@@ -342,10 +365,12 @@ export function slipFitSummary(items: readonly SlipFeeItem[], today: string) {
   const admission = slipLines(items, "admission", today).length;
   const instalments = slipLines(items, "instalments", today).length;
   const only = admissionTable(items, today).rows.length;
+  const withMonth = admissionTable(items, today, true).rows.length;
   return {
     lines: { admission_only: only, admission, instalments },
     fitsHalf: {
       admission_only: fitColumns(only, CAPACITY.half) !== null,
+      admission_first_month: fitColumns(withMonth, CAPACITY.half) !== null,
       admission: items.length === 0 || fitSlip(items, "admission", "two", today).paper === "half",
       instalments: items.length === 0 || fitSlip(items, "instalments", "two", today).paper === "half",
     },

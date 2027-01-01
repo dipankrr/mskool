@@ -2,7 +2,7 @@ import type { ThermalPaper } from "@repo/contracts";
 import { FAMILY_APP_HOST } from "../family-app-link";
 import { BASE_CSS, esc, longDate } from "../fee-documents/html";
 import { textHeight, thermalCss, thermalWidth, type TextBlock } from "../fee-documents/thermal";
-import { admissionTable, OTHER_FEES_NOTE, plainAmount, slipLines, type SlipLine } from "./lines";
+import { admissionTable, plainAmount, slipLines, type SlipLine } from "./lines";
 import type { SlipRenderInput, SlipStudent } from "./render";
 
 /**
@@ -106,7 +106,7 @@ function slip(input: SlipRenderInput, student: SlipStudent, paper: ThermalPaper)
 
   let fees = "";
   if (input.fees !== "none") {
-    const only = input.fees === "admission_only" ? admissionTable(student.items, input.today) : null;
+    const only = input.fees === "admission_only" ? admissionTable(student.items, input.today, input.firstMonth) : null;
     if (student.items.length === 0 || only?.rows.length === 0) {
       fees = `<div class="ft">${say("No fees are set yet. The office will give the fee details.", 8, { gap: 8 })}</div>`;
     } else {
@@ -123,7 +123,7 @@ function slip(input: SlipRenderInput, student: SlipStudent, paper: ThermalPaper)
       const total = (label: string, amount: string) =>
         `<tr class="total"><td>${say(label, 7.5, { gap: 6 })}</td><td class="num">${amount}</td></tr>`;
       const receipts = student.receiptsToday;
-      fees = `<div class="ft">${say(only ? (only.title ?? "Admission fees") : "Fees", 8, { gap: 9 })}</div><table><tbody>${onlyRows}${lines
+      fees = `<div class="ft">${say(only ? only.title : "Fees", 8, { gap: 9 })}</div><table><tbody>${onlyRows}${lines
         .map((line) => {
           const under = underLine(line);
           return `<tr><td>${say(line.label, 7.5, { share: 0.65, gap: 5 })}${
@@ -137,7 +137,7 @@ function slip(input: SlipRenderInput, student: SlipStudent, paper: ThermalPaper)
           : `As on ${longDate(input.today)}`,
         7,
         { gap: 3 },
-      )}</div>${only?.others ? `<div class="note">${say(OTHER_FEES_NOTE, 7, { gap: 3 })}</div>` : ""}`;
+      )}</div>${only?.note ? `<div class="note">${say(only.note, 7, { gap: 3 })}</div>` : ""}`;
     }
   }
 
