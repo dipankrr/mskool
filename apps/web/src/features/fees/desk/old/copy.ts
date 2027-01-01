@@ -89,6 +89,7 @@ export const oldFeesCopyEn = {
     allTitle: (fee: string) => `Tick ${fee} for everyone shown who has nothing on it`,
     ticked: (n: number, fee: string) => `${fee} ticked for ${people(n)}`,
     undo: "Undo",
+    laterMonths: "Paid for later months too?",
     addMonth: (m: string) => `Add ${m}`,
     inApp: "In mskool",
     off: (amount: string) => `${amount} off`,

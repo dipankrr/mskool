@@ -425,10 +425,13 @@ export function OldFeesSheetPage({ classId }: { classId: string }) {
                 <input type="search" aria-label={t.filter.find} placeholder={t.filter.find} value={find} onChange={(e) => setFind(e.target.value)} className="w-[150px] bg-transparent text-[13px] outline-none max-sm:w-full" />
               </label>
               {nextMonth && !readOnly ? (
-                <button type="button" className={btn.secSm} onClick={() => setExtra([...extra, nextMonth])}>
-                  <PlusIcon />
-                  {t.grid.addMonth(monthLong(nextMonth))}
-                </button>
+                <span className="flex items-center gap-2 max-sm:w-full max-sm:justify-between sm:pl-1.5">
+                  <span className="text-[12.5px] text-muted-foreground">{t.grid.laterMonths}</span>
+                  <button type="button" className={btn.secSm} onClick={() => setExtra([...extra, nextMonth])}>
+                    <PlusIcon />
+                    {t.grid.addMonth(monthLong(nextMonth))}
+                  </button>
+                </span>
               ) : null}
             </div>
             {list.length === 0 ? (

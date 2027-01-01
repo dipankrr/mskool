@@ -86,6 +86,7 @@ export const oldFeesCopyBn: Translation<OldFeesCopyEn> = {
     allTitle: (fee) => `যাঁদের দেখা যাচ্ছে আর ${fee}-তে কিছু নেই, সবার টিক দিন`,
     ticked: (n, fee) => `${n} জনের ${fee}-তে টিক দেওয়া হল`,
     undo: "আগের মতো",
+    laterMonths: "পরের মাসও জমা দিয়েছে?",
     addMonth: (m) => `${m} অ্যাড`,
     inApp: "mskool-এ আছে",
     off: (amount) => `${amount} ছাড়`,
