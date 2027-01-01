@@ -8,13 +8,13 @@ import { startCopy as t } from "./copy";
  */
 
 export type YesNo = "yes" | "no";
-export type Owe = "yes" | "no" | "unsure";
 /** "mark" is an old answer, no longer offered: it reads as "later". */
 export type AttendanceBefore = "import" | "totals" | "leave" | "later";
 export type TermOneMarks = "now" | "later" | "never";
 
 export type StartAnswers = {
-  oldDues?: Owe;
+  /** Last session's dues only: this session's months are on the fee sheet. */
+  oldDues?: YesNo;
   /** Asked only when the first day is the session's first: joining partway always gets the sheet. */
   feesCollected?: YesNo;
   /** Undefined = not picked yet; the default follows the gap. */
@@ -162,7 +162,6 @@ export function liveList(a: StartAnswers, v: StartView, sessionStart: string, fi
   // Joined partway or already took fees: money from before goes on a sheet per class (ADR-113).
   const sheet = v.gap || a.feesCollected === "yes";
   if (a.oldDues === "yes") add("oldDues", L.oldDues, sheet ? L.oldDuesOnSheet : L.oldDuesHint);
-  if (a.oldDues === "unsure") add("oldDuesLater", L.oldDuesLater, L.oldDuesLaterHint);
   if (sheet) add("feesPaid", L.feesPaid, L.feesPaidHint);
 
   if (v.gap) {

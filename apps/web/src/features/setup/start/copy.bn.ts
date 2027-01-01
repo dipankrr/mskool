@@ -31,10 +31,9 @@ export const startCopyBn: Translation<StartCopyEn> = {
 
   money: {
     heading: "mskool-এর আগের টাকা",
-    owe: "mskool-এর আগের কোনো টাকা কি কোনো পরিবারের বাকি আছে?",
-    oweHint: (day: string) => `গত সেশনের বাকি, বা এই সেশনের ${day}-এর আগের`,
-    oweHintStart: "গত সেশনের যে টাকা এখনও বাকি",
-    oweOptions: { yes: "হ্যাঁ", no: "না", unsure: "এখনও জানি না" },
+    owe: "গত সেশনের কোনো টাকা কি কোনো পরিবারের এখনও বাকি আছে?",
+    oweHint: (start: string) => `শুধু ${start}-এর আগের বাকি। এই সেশনের আগের মাসগুলো পরে ফি-র শিটে আসবে। জানা নেই? হ্যাঁ বাছুন।`,
+    oweHintStart: (start: string) => `শুধু ${start}-এর আগের বাকি। জানা নেই? হ্যাঁ বাছুন।`,
     collected: (session: string) => `${session}-এর কোনো ফি কি আগেই নেওয়া হয়ে গেছে?`,
     collectedHint: (month: string) => `অনেক স্কুল সেশন শুরুর আগে, ${month} মাসেই ভর্তি আর বার্ষিক ফি নিয়ে নেয়`,
   },
@@ -74,8 +73,6 @@ export const startCopyBn: Translation<StartCopyEn> = {
     oldDues: "পুরনো বাকি",
     oldDuesHint: "ফি সেটআপে একজন একজন করে লেখা হবে",
     oldDuesOnSheet: "একই শিটে স্টুডেন্টের পাশে লেখা হবে",
-    oldDuesLater: "পুরনো বাকি, পরে ঠিক হবে",
-    oldDuesLaterHint: "আপনার সেটআপ লিস্টে থাকবে",
     feesPaid: "আগেই জমা হওয়া ফি",
     feesPaidHint: "প্রতি ক্লাসে একটা শিট: কোন পরিবার কী জমা দিয়েছে টিক দিন, সেটা আর চাওয়া হবে না",
     workingDays: (day: string) => `${day} থেকে স্কুল খোলার দিন`,

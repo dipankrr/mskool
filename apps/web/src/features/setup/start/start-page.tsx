@@ -44,7 +44,6 @@ import {
   viewOf,
   yearFrom,
   type AttendanceBefore,
-  type Owe,
   type StartAnswers,
   type TermOneMarks,
   type YesNo,
@@ -102,7 +101,8 @@ function Questions({ status, session: running }: { status: Status; session: Sess
 
   const stored = status.answers;
   const [a, setA] = useState<StartAnswers>(() => kept?.answers ?? {
-    oldDues: stored.oldDues,
+    // "Not sure yet" is no longer offered; it always did the same as yes.
+    oldDues: stored.oldDues === "unsure" ? "yes" : stored.oldDues,
     feesCollected: stored.feesCollected,
     attendanceBefore: stored.attendanceBefore,
     examHeld: stored.examHeld,
@@ -265,17 +265,8 @@ function Questions({ status, session: running }: { status: Status; session: Sess
           {/* These follow from the session and the first day, so they wait for it. */}
           {picked ? (
           <Sec n={2} title={t.money.heading}>
-            <Q title={t.money.owe} hint={v.gap ? t.money.oweHint(day) : t.money.oweHintStart}>
-              <Seg<Owe>
-                label={t.money.owe}
-                value={a.oldDues}
-                onChange={set("oldDues")}
-                options={[
-                  { value: "yes", label: t.money.oweOptions.yes },
-                  { value: "no", label: t.money.oweOptions.no },
-                  { value: "unsure", label: t.money.oweOptions.unsure },
-                ]}
-              />
+            <Q title={t.money.owe} hint={(v.gap ? t.money.oweHint : t.money.oweHintStart)(dayLabel(session.startDate, true))}>
+              <Seg<YesNo> label={t.money.owe} value={a.oldDues} onChange={set("oldDues")} options={yesNo} />
             </Q>
             {/* Joined partway: the fees already paid sheet is on their list whatever they'd say. */}
             {v.gap ? null : (
@@ -379,7 +370,6 @@ const marksLook = { icon: ClipboardListIcon, tone: "bg-area-exams-tint text-area
 const liveLooks: Record<string, { icon: LucideIcon; tone: string } | undefined> = {
   basics: classesLook,
   oldDues: { icon: HistoryIcon, tone: feesTone },
-  oldDuesLater: { icon: HistoryIcon, tone: feesTone },
   feesPaid: { icon: SquareCheckBigIcon, tone: feesTone },
   billing: { icon: ReceiptIndianRupeeIcon, tone: feesTone },
   workingDays: { icon: CalendarCheckIcon, tone: daysTone },

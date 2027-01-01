@@ -34,10 +34,9 @@ const startCopyEn = {
 
   money: {
     heading: "Money from before mskool",
-    owe: "Do any families owe money from before mskool?",
-    oweHint: (day: string) => `Last session's dues, or this session's before ${day}`,
-    oweHintStart: "Last session's dues that are still unpaid",
-    oweOptions: { yes: "Yes", no: "No", unsure: "Not sure yet" },
+    owe: "Do any families still owe money from last session?",
+    oweHint: (start: string) => `Only what's left from before ${start}. This session's earlier months come later, on the fee sheet. Not sure? Choose Yes.`,
+    oweHintStart: (start: string) => `Only what's left from before ${start}. Not sure? Choose Yes.`,
     collected: (session: string) => `Have you already collected any fees for ${session}?`,
     collectedHint: (month: string) => `Many schools take admission and annual fees in ${month}, before the session starts`,
   },
@@ -77,8 +76,6 @@ const startCopyEn = {
     oldDues: "Old dues",
     oldDuesHint: "Entered student by student in Fee setup",
     oldDuesOnSheet: "Typed next to each student, on the same sheet",
-    oldDuesLater: "Old dues, decided later",
-    oldDuesLaterHint: "Stays on your setup list",
     feesPaid: "Fees already paid",
     feesPaidHint: "One sheet per class: tick what each family has paid, and they aren't asked for it again",
     workingDays: (day: string) => `Working days from ${day}`,
