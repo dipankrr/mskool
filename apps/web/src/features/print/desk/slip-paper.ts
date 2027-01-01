@@ -36,4 +36,12 @@ export const useSlipPaper = () => useKept<SlipPaper>("mskool.slip.paper.v1", SLI
 /** What the slip says about fees: a school prints them all the same way. */
 export const SLIP_FEES = ["admission_only", "admission", "instalments", "none"] as const satisfies readonly AdmissionSlipFees[];
 
+const OFF_ON = ["off", "on"] as const;
+
+/** "Admission fees only" with the first month's fees as well. */
+export function useSlipFirstMonth(): [boolean, (on: boolean) => void] {
+  const [kept, keep] = useKept("mskool.slip.first-month.v1", OFF_ON, "off");
+  return [kept === "on", (on) => keep(on ? "on" : "off")];
+}
+
 export const useSlipFees = () => useKept<AdmissionSlipFees>("mskool.slip.fees.v1", SLIP_FEES, "admission");

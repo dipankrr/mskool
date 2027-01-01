@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
-import { Pick, Text } from "@/features/students/profile/fields";
+import { Check, Pick, Text } from "@/features/students/profile/fields";
 import { todayIso } from "@/lib/format";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import { prepareImage, putToUploadLink } from "@/lib/image-upload";
@@ -186,6 +186,7 @@ export function TypesPanel({ data, writes }: { data: SetupData; writes: SetupWri
               <tr key={h.id} className="hover:[&>td]:bg-sunk">
                 <td className={td}>
                   <b className="font-semibold">{h.name}</b>
+                  {h.partOfAdmission ? <div className="text-xs text-muted-foreground">{w.admission}</div> : null}
                 </td>
                 <td className={cn(td, "text-muted-foreground")}>{h.shortCode ?? "—"}</td>
                 <td className={td}>
@@ -227,9 +228,11 @@ function HeadDialog({ head, writes, onClose }: { head: Head | null; writes: Setu
   const [name, setName] = useState(head?.name ?? "");
   const [short, setShort] = useState(head?.shortCode ?? "");
   const [kind, setKind] = useState<string>(head?.category ?? "regular");
+  // Only a fee paid once can be one of the admission fees.
+  const [admission, setAdmission] = useState(head?.partOfAdmission ?? false);
   const pending = writes.createHead.isPending || writes.updateHead.isPending;
   const submit = async () => {
-    const body = { name: name.trim(), shortCode: short.trim() || null, category: kind as Head["category"] };
+    const body = { name: name.trim(), shortCode: short.trim() || null, category: kind as Head["category"], partOfAdmission: kind === "one_time" && admission };
     if (head) await writes.updateHead.mutateAsync({ ...writes.scope(), id: head.id, data: body });
     else await writes.createHead.mutateAsync({ ...writes.scope(), data: body });
     await writes.refresh();
@@ -251,6 +254,12 @@ function HeadDialog({ head, writes, onClose }: { head: Head | null; writes: Setu
         />
         <p className="text-xs text-muted-foreground">{w.kindHint}</p>
       </div>
+      {kind === "one_time" ? (
+        <div className="grid gap-1">
+          <Check id="head-admission" label={w.admission} checked={admission} onChange={setAdmission} />
+          <p className="pl-6 text-xs text-muted-foreground">{w.admissionHint}</p>
+        </div>
+      ) : null}
     </Shell>
   );
 }

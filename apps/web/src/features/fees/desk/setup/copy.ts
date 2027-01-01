@@ -124,6 +124,8 @@ export const setupCopyEn = {
     shortHint: "Up to 20 letters, for tight receipts.",
     kind: "Kind",
     kindHint: "Optional types are paid only by students who use them, like the bus.",
+    admission: "Part of admission fees",
+    admissionHint: "Prints on the admission slip. Fees only new students pay always print there.",
     saved: "Saved.",
   },
 

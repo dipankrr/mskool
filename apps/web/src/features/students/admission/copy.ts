@@ -142,7 +142,7 @@ const admissionCopyEn = {
     collect: "Collect fee",
     print: "Print slip",
     fees: "Fees on the slip",
-    feeChoices: { admission_only: "Admission fees only", admission: "Fees at admission", instalments: "Every instalment", none: "No fees" },
+    feeChoices: { admission_only: "Admission fees only", first_month: "Admission + first month", admission: "Fees at admission", instalments: "Every instalment", none: "No fees" },
     paper: "Paper",
     papers: { a4: "A4", thermal_58: "58mm roll", thermal_80: "80mm roll" },
     printAnyway: "Print without collecting",

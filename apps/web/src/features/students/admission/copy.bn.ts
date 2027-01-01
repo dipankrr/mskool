@@ -139,7 +139,7 @@ export const admissionCopyBn: Translation<AdmissionCopyEn> = {
     collect: "ফি জমা নিন",
     print: "স্লিপ প্রিন্ট",
     fees: "স্লিপে ফি",
-    feeChoices: { admission_only: "শুধু ভর্তির ফি", admission: "ভর্তির সময়ের ফি", instalments: "সব কিস্তি", none: "ফি ছাড়া" },
+    feeChoices: { admission_only: "শুধু ভর্তির ফি", first_month: "ভর্তি + প্রথম মাস", admission: "ভর্তির সময়ের ফি", instalments: "সব কিস্তি", none: "ফি ছাড়া" },
     paper: "কাগজ",
     papers: { a4: "A4", thermal_58: "58mm রোল", thermal_80: "80mm রোল" },
     printAnyway: "ফি না নিয়ে প্রিন্ট",

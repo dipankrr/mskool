@@ -151,6 +151,8 @@ export const printCopyEn = {
     roll: (mm: number) => `Thermal, ${mm}mm`,
     rollMeta: "A short parent's copy on a receipt roll",
     fees: "Fees on the slip",
+    firstMonth: "Add first month's fees",
+    firstMonthMeta: "Tuition, bus and others, in the same total",
     feesOptions: {
       admission_only: ["Admission fees only", "One-time fees with their breakup, no monthly fees"],
       admission: ["Fees at admission", "Today's fees line by line, the rest of the session grouped"],

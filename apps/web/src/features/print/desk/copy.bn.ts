@@ -145,6 +145,8 @@ export const printCopyBn: Translation<PrintCopyEn> = {
     roll: (mm) => `থার্মাল, ${mm}mm`,
     rollMeta: "রসিদের রোলে অভিভাবকের ছোট কপি",
     fees: "স্লিপে ফি",
+    firstMonth: "প্রথম মাসের ফি অ্যাড",
+    firstMonthMeta: "টিউশন, বাস ইত্যাদি, একই মোটে",
     feesOptions: {
       admission_only: ["শুধু ভর্তির ফি", "একবারের ফি ব্রেকআপ সহ, মাসের ফি ছাড়া"],
       admission: ["ভর্তির সময়ের ফি", "আজকের ফি লাইন ধরে, সেশনের বাকিটা একসাথে"],

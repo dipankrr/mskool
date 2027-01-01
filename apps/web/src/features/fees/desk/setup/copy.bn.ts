@@ -124,6 +124,8 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     shortHint: "20 অক্ষর পর্যন্ত, ছোট রসিদের জন্য।",
     kind: "ধরন",
     kindHint: "অপশনাল খাত শুধু যারা নেয় তারাই দেয়, যেমন বাস।",
+    admission: "ভর্তি ফি-র অংশ",
+    admissionHint: "ভর্তির স্লিপে প্রিন্ট হবে। শুধু নতুন স্টুডেন্টদের ফি সবসময়ই সেখানে থাকে।",
     saved: "সেভ হয়েছে।",
   },
 
