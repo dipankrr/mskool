@@ -66,6 +66,7 @@ beforeAll(async () => {
   const [ours] = await db.select({ id: gradingScales.id }).from(gradingScales).where(eq(gradingScales.schoolId, w.a.schoolId!));
   const [everywhere] = (await resultSetupService.listClassDefaults(w.a, w.aYear)).filter((d) => d.classId === null);
   await resultSetupService.saveClassDefaults(w.a, w.admin, { academicYearId: w.aYear, forClassId: null, passRuleId: everywhere!.passRuleId, gradingScaleId: ours!.id });
+  await resultSetupService.saveClassDefaults(w.a, w.admin, { academicYearId: w.aYear, forClassId: one[0]!.id, passRuleId: null, noPassFail: true, gradingScaleId: null });
   await examConfigService.createGradingScale(w.a, { name: "Old", isDefault: true, bands: [{ gradeLabel: "X", minMarks: "0", maxMarks: "100" }] } as never);
   // A type switched off while a class still uses it: Computer must not start counting as a plain subject.
   await db.update(subjectTypes).set({ isActive: false }).where(and(eq(subjectTypes.schoolId, w.a.schoolId!), eq(subjectTypes.name, "Vocational")));
@@ -96,6 +97,7 @@ describe("copying another branch", () => {
     expect(draft.subjects).toContain("Urdu");
     expect(draft.typeOf["Computer"]).toBe("Vocational");
     expect(draft.classes[0]!.electives).toEqual(["Art"]);
+    expect(draft.classes.map((c) => [c.order, c.noPassFail ?? false])).toEqual([[1, true], [2, false]]);
     expect(draft.terms.map((t) => [t.startDate, t.endDate, t.weightage])).toEqual([
       ["2026-04-01", "2026-09-30", 40],
       ["2026-10-01", "2027-03-31", 60],
@@ -109,6 +111,8 @@ describe("copying another branch", () => {
     const [rule] = (await resultSetupService.listPassRules(w.b)).filter((x) => x.isActive);
     const must = await db.select({ name: subjects.name }).from(subjects).where(and(eq(subjects.schoolId, w.b.schoolId!), inArray(subjects.id, rule!.mustPassSubjectIds)));
     expect(must.map((x) => x.name).sort()).toEqual(["English", "Urdu"]);
+    const [first] = await db.select({ id: classes.id }).from(classes).where(and(eq(classes.schoolId, w.b.schoolId!), eq(classes.numericOrder, 1)));
+    expect((await resultSetupService.listClassDefaults(w.b, w.bYear)).filter((d) => d.noPassFail).map((d) => d.classId)).toEqual([first!.id]);
     expect(rule).toMatchObject({ name: "Our rule", minSubjects: 5, failingGrades: ["Low"], absentFailsPaper: false, exemptLeavesFullMarks: false });
     expect((await db.select({ board: schools.board }).from(schools).where(eq(schools.id, w.b.schoolId!)))[0]!.board).toBe("state");
     const [week] = await db.select().from(attendanceWeekPatterns).where(eq(attendanceWeekPatterns.schoolId, w.b.schoolId!));

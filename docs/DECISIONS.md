@@ -5558,3 +5558,23 @@ collects one by one.
 **Consequences.** Copying a plan to a class or the next session copies the breakup. In the next-session setup
 draft, changing that fee's price drops its breakup, since the parts no longer add up. Long lists pack into two
 or three columns to stay on half an A4. Migrations 0105 and 0106.
+
+## ADR-134 - A class can have no pass or fail
+
+**Status:** accepted 2027-01-01. Adds to ADR-118.
+
+**Context.** Nursery, LKG and UKG give marks or grades but nobody passes or fails. "No pass/fail" could only be
+picked on one class's one term or final at a time, and no screen offered it for a single exam.
+
+**Decision.**
+
+- **It is a choice of the class for the year** (`class_result_defaults.no_pass_fail`, migration 0107), next to its
+  pass rule. It covers every exam, term and the final. A row has a rule or this, never both.
+- **The nearest choice wins:** a rule on this class's own result, then the class, then a rule on the result for
+  every class, then the school. The school's row can have it too; a class with its own rule still passes and fails.
+- **Marks, totals, grades and ranks stay.** Only pass, fail and the reasons go.
+- **Asked while setting up**, by tapping classes under Passing. It isn't ticked for anyone: schools differ.
+  Later it is in Exam setup, Pass rules, on web and phone. Copying a branch brings it.
+
+**Consequences.** Both result sums know the rule separately. `results-mixes` has it as a setting, so random schools
+meet it with every other one.

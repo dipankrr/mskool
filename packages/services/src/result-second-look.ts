@@ -181,7 +181,15 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
   const oldRule: Rule = { subjectPercent: null, need: old?.minSubjectsToPass ?? null, mustPass: old?.mandatoryPassSubjectIds ?? [], failing: [], overall: null, graceEach: oldGrace ? Number(old.maxGracePerSubject) : 0, graceAll: oldGrace ? Number(old.maxGraceTotal) : 0, absentFails: old?.absentMandatoryFails ?? true, exemptLeaves: old?.exemptRenormalizes ?? true };
   const ownDefault = f.defaults.find((d) => d.classId === f.classId);
   const schoolDefault = f.defaults.find((d) => d.classId === null);
-  const classRule = named(ownDefault?.passRuleId ?? schoolDefault?.passRuleId) ?? oldRule;
+  const classSaysNone = ownDefault?.noPassFail === true;
+  const schoolSaysNone = schoolDefault?.noPassFail === true && !ownDefault?.passRuleId;
+  const classRule = classSaysNone || schoolSaysNone ? null : named(ownDefault?.passRuleId ?? schoolDefault?.passRuleId) ?? oldRule;
+  // From the nearest choice outwards: this class's own result, the class, the result for every class.
+  const ruleFor = (setup: Facts["setups"][number] | undefined): Rule | null => {
+    if (setup?.noPassFail) return null;
+    if (setup && setup.classId === null && classSaysNone) return null;
+    return named(setup?.passRuleId) ?? classRule;
+  };
   const classScale = ownDefault?.gradingScaleId ?? schoolDefault?.gradingScaleId ?? f.scales.find((s) => s.isDefault)?.id ?? null;
   const gradeOf = (percent: number, scaleId: string | null): string | null => {
     const p = Math.min(100, Math.max(0, percent));
@@ -233,7 +241,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
     }
     const claimed = new Set(lines.flatMap((l) => l.only ?? []));
     if (claimed.size) lines = lines.map((l) => (l.only ? l : { ...l, only: [...subject.keys()].filter((id) => !claimed.has(id)) }));
-    const shape: Shape = { kind, add: setup ? setup.method === "add_up" : true, lines, rule: setup?.noPassFail ? null : named(setup?.passRuleId) ?? classRule };
+    const shape: Shape = { kind, add: setup ? setup.method === "add_up" : true, lines, rule: ruleFor(setup) };
     shapes.set(key, shape);
     return shape;
   };

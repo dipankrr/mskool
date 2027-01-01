@@ -189,6 +189,8 @@ export const setupTemplateService = {
         .where(eq(classSubjectMappings.academicYearId, year.id)),
     ]);
 
+    // Each of the draft's classes, by the name it has there.
+    let classOf = new Map<string, string>();
     await db.transaction(async (tx) => {
       const org = scope.organizationId;
 
@@ -211,7 +213,7 @@ export const setupTemplateService = {
 
       // Classes, by name. New ones find their place among the school's own.
       const placed = placeClasses(existingClasses, draft.classes);
-      const classOf = new Map(placed.match);
+      classOf = new Map(placed.match);
       const newClasses = placed.fresh;
       // Upwards only, so the highest goes first and no two ever share a place.
       for (const m of [...placed.moves].sort((a, b) => b.order - a.order)) {
@@ -349,6 +351,12 @@ export const setupTemplateService = {
       // Every class uses it, unless the school already chose its defaults.
       const useEverywhere = async (passRuleId: string) => {
         const defaults = await resultSetupService.listClassDefaults(scope, year.id);
+        // The classes first: the school's row is what says this step is done.
+        for (const c of draft.classes) {
+          const forClassId = classOf.get(c.name);
+          if (!c.noPassFail || !forClassId || defaults.some((d) => d.classId === forClassId)) continue;
+          await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId, passRuleId: null, noPassFail: true, gradingScaleId: null });
+        }
         if (defaults.some((d) => d.classId === null)) return;
         await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId: null, passRuleId, gradingScaleId: null });
       };

@@ -55,8 +55,9 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **26. "Failing grades" had to be typed, and was hard to follow** (owner). Gone from this screen. In Exam setup, on
       web and phone, it's now ticks on the scale's own grades. Typing also had a fault: a grade like "Low" was saved as
       "LOW" and never matched.
-- [ ] **27. Nursery to UKG need "no pass or fail"** (owner). Exists only per class and per result in Exam setup, and never
-      for a single exam.
+- [x] **27. Nursery to UKG need "no pass or fail"** (owner). It existed only per class and per result in Exam setup, and
+      never for a single exam. Now the school taps the classes under Passing, and it covers every exam, term and the
+      final. Also in Exam setup's "Defaults by class", on web and phone (ADR-134, migration 0107).
 
 ## Fees already paid (`/fees/old`)
 

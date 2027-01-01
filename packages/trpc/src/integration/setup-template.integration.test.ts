@@ -17,7 +17,7 @@ import {
   user,
 } from "@repo/db/schema";
 import { academicService, organizationService, resultSetupService, setupFeesService, setupService, setupTemplateService } from "@repo/services";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -62,7 +62,9 @@ beforeAll(async () => {
 });
 
 describe("Create all of it", () => {
-  const draft = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 8, sectionsPerClass: 2 }, session);
+  const plain = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 8, sectionsPerClass: 2 }, session);
+  // A new class and the one the school already had (VI) have no pass or fail.
+  const draft = { ...plain, classes: plain.classes.map((c) => (c.order === 1 || c.order === 6 ? { ...c, noPassFail: true } : c)) };
 
   it("creates the draft, keeping the class the school already had", async () => {
     const out = await setupTemplateService.applyTemplate(w.scope, w.adminId, draft);
@@ -94,6 +96,8 @@ describe("Create all of it", () => {
     ]);
     const defaults = await resultSetupService.listClassDefaults(w.scope, w.yearId);
     expect(defaults.find((d) => d.classId === null)?.passRuleId).toBeTruthy();
+    const none = await db.select({ id: classes.id }).from(classes).where(and(eq(classes.schoolId, w.schoolId), inArray(classes.numericOrder, [1, 6])));
+    expect(defaults.filter((d) => d.noPassFail).map((d) => d.classId).sort()).toEqual(none.map((c) => c.id).sort());
   });
 
   it("a second run creates nothing", async () => {

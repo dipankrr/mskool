@@ -48,6 +48,8 @@ const t = {
   school: "Whole school",
   noRule: "Papers' pass marks",
   olderRule: "Your older rule",
+  noPassFail: "No pass or fail",
+  noPassFailNote: "Marks and grades only, in every exam, term and the final",
   pickRule: (who: string) => `Pass rule for ${who}`,
   sameAsSchool: "Same as the school",
   inUse: "In use",
@@ -104,8 +106,10 @@ export function PassRulesScreen() {
   const ruleName = (id: string | null) => (id ? (active.find((r) => r.id === id)?.name ?? null) : null);
   const classRows = [...(classes.data ?? [])].sort((a, b) => a.numericOrder - b.numericOrder || a.name.localeCompare(b.name));
   const defaultRows = defaults.data ?? [];
+  const noPassFail = (classId: string | null) => defaultRows.some((d) => d.classId === classId && d.noPassFail);
   const schoolRuleId = defaultRows.find((d) => d.classId === null)?.passRuleId ?? null;
   const classRuleId = (classId: string) => defaultRows.find((d) => d.classId === classId)?.passRuleId ?? null;
+  const schoolLabel = noPassFail(null) ? t.noPassFail : (ruleName(schoolRuleId) ?? noRule);
   const usedIds = new Set(defaultRows.map((d) => d.passRuleId).filter(Boolean));
 
   const frame = (children: ReactNode) => (
@@ -146,7 +150,8 @@ export function PassRulesScreen() {
   };
 
   const pickOptions = [
-    ...(picking?.classId ? [{ id: "__school", label: t.sameAsSchool, detail: ruleName(schoolRuleId) }] : [{ id: "__none", label: noRule }]),
+    ...(picking?.classId ? [{ id: "__school", label: t.sameAsSchool, detail: schoolLabel }] : [{ id: "__none", label: noRule }]),
+    { id: "__no_pass_fail", label: t.noPassFail, detail: t.noPassFailNote },
     ...active.map((r) => ({ id: r.id, label: r.name })),
   ];
 
@@ -155,7 +160,7 @@ export function PassRulesScreen() {
       {!scope.canUpdate ? <Notice tone="neutral" icon="info" message={t.denied} testID="pass-rules-readonly" /> : null}
       {actionError ? <Notice tone="critical" title="Not saved" message={errorMessage(actionError)} testID="pass-rules-action-error" /> : null}
 
-      {older && !schoolRuleId ? <Notice tone="neutral" icon="info" title={t.olderTitle} message={t.olderBody(olderRuleLine(older))} testID="pass-rules-older" /> : null}
+      {older && !schoolRuleId && !noPassFail(null) ? <Notice tone="neutral" icon="info" title={t.olderTitle} message={t.olderBody(olderRuleLine(older))} testID="pass-rules-older" /> : null}
 
       {active.length === 0 ? (
         <EmptyState icon="checkCircle" title={t.emptyTitle} message={t.emptyBody} testID="pass-rules-empty">
@@ -211,14 +216,15 @@ export function PassRulesScreen() {
         </>
       ) : null}
 
-      {active.length > 0 ? (
+      {active.length > 0 || defaultRows.length > 0 ? (
         <>
           <SectionHead title={t.defaultsHead} hint={t.defaultsHint} />
           {defaults.isError ? <ErrorCard cause={defaults.error} onRetry={() => void defaults.refetch()} testID="pass-rules-defaults-error" /> : null}
           <Card padless testID="pass-rules-defaults">
             {[{ id: null as string | null, name: t.school }, ...classRows.map((c) => ({ id: c.id as string | null, name: c.name }))].map((row, index) => {
-              const own = row.id ? classRuleId(row.id) : schoolRuleId;
-              const value = own ? ruleName(own) : row.id ? (ruleName(schoolRuleId) ?? noRule) : noRule;
+              const ownRule = row.id ? classRuleId(row.id) : schoolRuleId;
+              const own = noPassFail(row.id) || ownRule;
+              const value = noPassFail(row.id) ? t.noPassFail : ((ownRule && ruleName(ownRule)) || schoolLabel);
               return (
                 <Pressable
                   key={row.id ?? "school"}
@@ -246,7 +252,7 @@ export function PassRulesScreen() {
         visible={picking !== null}
         title={picking ? t.pickRule(picking.name) : ""}
         options={pickOptions}
-        currentId={(picking?.classId ? classRuleId(picking.classId) : schoolRuleId) ?? (picking?.classId ? "__school" : "__none")}
+        currentId={picking && noPassFail(picking.classId) ? "__no_pass_fail" : (picking?.classId ? classRuleId(picking.classId) : schoolRuleId) ?? (picking?.classId ? "__school" : "__none")}
         onSelect={(id) => {
           const target = picking;
           setPicking(null);
@@ -255,7 +261,7 @@ export function PassRulesScreen() {
           const keepScale = defaultRows.find((d) => d.classId === target.classId)?.gradingScaleId ?? null;
           setActionError(null);
           actions.saveDefaults
-            .mutateAsync({ ...actions.args, academicYearId: scope.academicYear?.id ?? "", forClassId: target.classId, passRuleId, gradingScaleId: keepScale })
+            .mutateAsync({ ...actions.args, academicYearId: scope.academicYear?.id ?? "", forClassId: target.classId, passRuleId, noPassFail: id === "__no_pass_fail", gradingScaleId: keepScale })
             .catch(setActionError);
         }}
         onDismiss={() => setPicking(null)}

@@ -367,6 +367,8 @@ export const templateDraftSchema = z.object({
         subjects: z.array(z.string().trim().min(1).max(150)).max(300),
         /** Those of `subjects` a student picks rather than everyone taking. */
         electives: z.array(z.string().trim().min(1).max(150)).max(300).optional(),
+        /** Nobody in it passes or fails: marks and grades only. */
+        noPassFail: z.boolean().optional(),
       }),
     )
     .max(100),

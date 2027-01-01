@@ -368,6 +368,9 @@ export function toggleMustPass(draft: TemplateDraft, subject: string): TemplateD
   return updatePassRule(draft, { mustPass: mustPass.includes(subject) ? mustPass.filter((s) => s !== subject) : [...mustPass, subject] });
 }
 
+/** A class where nobody passes or fails. */
+export const toggleNoPassFail = (draft: TemplateDraft, className: string): TemplateDraft => mapClass(draft, className, (c) => ({ ...c, noPassFail: !c.noPassFail }));
+
 /** Grace marks that can't be saved: none, or less in all than for one subject. */
 export const badGrace = ({ grace }: PassRule): boolean => grace !== null && !(grace.perSubject > 0 && grace.total >= grace.perSubject);
 

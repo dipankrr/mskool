@@ -262,7 +262,7 @@ export const setupCopyService = {
         .where(and(eq(passRules.schoolId, fromSchoolId), eq(passRules.isActive, true))),
       yearId
         ? db
-            .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, gradingScaleId: classResultDefaults.gradingScaleId })
+            .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, noPassFail: classResultDefaults.noPassFail, gradingScaleId: classResultDefaults.gradingScaleId })
             .from(classResultDefaults)
             .where(and(eq(classResultDefaults.schoolId, fromSchoolId), eq(classResultDefaults.academicYearId, yearId)))
         : [],
@@ -323,7 +323,11 @@ export const setupCopyService = {
     // What Exam setup says every class uses, as results read it; else the scale marked as usual.
     const everywhere = defaults.find((d) => d.classId === null);
     const scale = scaleRows.find((x) => x.id === everywhere?.gradingScaleId) ?? scaleRows[0];
-    if (defaults.some((d) => d.classId !== null)) left.push("A pass rule or grading scale only some classes use.");
+    const noPassFail = (classId: string) => {
+      const own = defaults.find((d) => d.classId === classId);
+      return own?.noPassFail || (!own?.passRuleId && !!everywhere?.noPassFail);
+    };
+    if (defaults.some((d) => d.classId !== null && (d.passRuleId || d.gradingScaleId))) left.push("A pass rule or grading scale only some classes use.");
     const bands = scale
       ? await db.select().from(gradingScaleBands).where(eq(gradingScaleBands.gradingScaleId, scale.id)).orderBy(desc(gradingScaleBands.minMarks))
       : [];
@@ -346,6 +350,7 @@ export const setupCopyService = {
           sections: secs.length ? secs : ["A"],
           subjects: own.map((m) => m.subject),
           electives: own.filter((m) => m.elective).map((m) => m.subject),
+          ...(noPassFail(c.id) ? { noPassFail: true } : {}),
         };
       }),
       terms: from ? moveTerms(termList, from, to) : termsFor("two_terms", to),

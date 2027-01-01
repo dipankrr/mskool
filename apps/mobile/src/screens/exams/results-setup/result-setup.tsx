@@ -24,7 +24,7 @@ import { trpc } from "../../../lib/trpc";
 import { colors } from "../../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing, touch } from "../../../theme/tokens";
 import { SectionHead } from "../grading/ui";
-import { usePassRules, useSetupActions, useSetupArgs, useSetupClasses, useSetupExams, useSetupTerms } from "./use-results-setup";
+import { usePassRules, useSetupActions, useSetupArgs, useSetupClasses, useSetupExams, useSetupTerms, useYearDefaults } from "./use-results-setup";
 
 const t = {
   title: "How results are made",
@@ -238,10 +238,15 @@ function SetupEditor({
   const [justSaved, setJustSaved] = useState(false);
   useUnsavedChanges(dirty, { title: t.leaveTitle, body: t.leaveBody, keepEditing: t.keep, discard: t.leave });
 
-  if (saved.isPending || (classId && school.isPending)) return <Skeleton height={260} />;
+  const defaults = useYearDefaults();
+  if (saved.isPending || (classId && (school.isPending || defaults.isPending))) return <Skeleton height={260} />;
   if (saved.isError) return <ErrorCard cause={saved.error} onRetry={() => void saved.refetch()} testID="result-setup-read-error" />;
   if (classId && school.isError) return <ErrorCard cause={school.error} onRetry={() => void school.refetch()} testID="result-setup-school-error" />;
-  const inherited = saved.data || !classId ? null : ((school.data as SavedSetup | null) ?? null);
+  if (classId && defaults.isError) return <ErrorCard cause={defaults.error} onRetry={() => void defaults.refetch()} testID="result-setup-defaults-error" />;
+  const fromSchool = saved.data || !classId ? null : ((school.data as SavedSetup | null) ?? null);
+  // A class with no pass or fail keeps that when it starts from every class's setup.
+  const noPassFail = classId !== null && (defaults.data ?? []).some((d) => d.classId === classId && d.noPassFail);
+  const inherited = fromSchool && noPassFail ? { ...fromSchool, passRuleId: null } : fromSchool;
   const inUse = (saved.data as SavedSetup | null) ?? inherited;
   const shown = form ?? formOf(inUse, defaultId ? [defaultId] : []);
   // Moving off a default nobody chose starts clean: the default exam stays ticked otherwise and is easy to save by mistake.

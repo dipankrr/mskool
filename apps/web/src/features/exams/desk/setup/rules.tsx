@@ -28,7 +28,7 @@ export function RulesSection() {
   const rules = usePassRules();
   const defaults = useYearDefaults();
   const older = useOlderRule();
-  const showOlder = older && defaults.data && !defaults.data.find((d) => d.classId === null)?.passRuleId;
+  const showOlder = older && defaults.data && !defaults.data.some((d) => d.classId === null && (d.passRuleId || d.noPassFail));
   const utils = trpc.useUtils();
   const preset = trpc.exam.resultsV2.passRules.applyPreset.useMutation();
   const retire = trpc.exam.resultsV2.passRules.deactivate.useMutation();
@@ -310,6 +310,10 @@ function FailingGrades({ value, onChange }: { value: string[]; onChange: (grades
   );
 }
 
+const NO_PASS_FAIL = "none";
+/** What the rule list shows for a row: "" = nothing of its own. */
+const ruleValue = (d: { passRuleId: string | null; noPassFail: boolean } | null) => (d?.noPassFail ? NO_PASS_FAIL : (d?.passRuleId ?? ""));
+
 function DefaultsCard({ rules }: { rules: PassRule[] }) {
   const { base, yearId, has } = useExamBase();
   const defaults = useYearDefaults();
@@ -321,14 +325,16 @@ function DefaultsCard({ rules }: { rules: PassRule[] }) {
   const rowOf = (classId: string | null) => (defaults.data ?? []).find((d) => d.classId === classId) ?? null;
   const activeScales = (scales.data ?? []).filter((s) => s.isActive);
 
-  const change = async (classId: string | null, patch: { passRuleId?: string | null; gradingScaleId?: string | null }) => {
+  const change = async (classId: string | null, patch: { rule?: string; gradingScaleId?: string | null }) => {
     const was = rowOf(classId);
+    const rule = patch.rule ?? ruleValue(was);
     try {
       await save.mutateAsync({
         ...base,
         academicYearId: yearId,
         forClassId: classId,
-        passRuleId: patch.passRuleId !== undefined ? patch.passRuleId : (was?.passRuleId ?? null),
+        passRuleId: rule === "" || rule === NO_PASS_FAIL ? null : rule,
+        noPassFail: rule === NO_PASS_FAIL,
         gradingScaleId: patch.gradingScaleId !== undefined ? patch.gradingScaleId : (was?.gradingScaleId ?? null),
       });
       await Promise.all([utils.exam.resultsV2.defaults.invalidate(), utils.exam.resultsV2.class.invalidate()]);
@@ -361,8 +367,9 @@ function DefaultsCard({ rules }: { rules: PassRule[] }) {
                 <tr key={r.id ?? "school"} className={cn(r.id === null && "bg-sunk/50")}>
                   <td className={cn(td, "pl-[18px] font-semibold")}>{r.label}</td>
                   <td className={td}>
-                    <select className={cn(selectClass, "h-8 min-w-[200px]")} disabled={!canEdit || save.isPending} value={d?.passRuleId ?? ""} onChange={(ev) => void change(r.id, { passRuleId: ev.target.value || null })}>
+                    <select className={cn(selectClass, "h-8 min-w-[200px]")} disabled={!canEdit || save.isPending} value={ruleValue(d)} onChange={(ev) => void change(r.id, { rule: ev.target.value })}>
                       <option value="">{r.id === null ? c.rules.noRule : c.rules.followSchool}</option>
+                      <option value={NO_PASS_FAIL}>{c.made.noPassFail}</option>
                       {rules.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.name}

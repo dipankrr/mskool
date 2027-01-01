@@ -205,6 +205,8 @@ export const classResultDefaults = pgTable(
       .references(() => academicYears.id),
     classId: uuid().references(() => classes.id),
     passRuleId: uuid().references(() => passRules.id),
+    /** Nobody passes or fails here, in any exam, term or final (Nursery, LKG, UKG). Never with a rule. */
+    noPassFail: boolean().notNull().default(false),
     gradingScaleId: uuid().references(() => gradingScales.id),
     ...audit(),
   },

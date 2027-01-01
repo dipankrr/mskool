@@ -97,7 +97,12 @@ async function run(seed: number) {
   if (mix.passRule === "older") await db.insert(T.passCriteria).values({ ...S.base, academicYearId: S.year.id, classId: chance(0.5) ? c.id : null, minSubjectsToPass: pick([null, 2, 3]), graceMarksAllowed: !!grace, maxGracePerSubject: grace ? "4.00" : null, maxGraceTotal: grace ? "7.00" : null, compartmentAllowed: chance(0.6), maxSubjectsForCompartment: int(1, 2), absentMandatoryFails: chance(0.7), exemptRenormalizes: chance(0.6) });
   if (mix.passRule === "none") delete real.grace;
   if (rule || mix.scaleFrom === "class") await resultSetupService.saveClassDefaults(S.scope, S.userId, { academicYearId: S.year.id, forClassId: chance(0.5) ? c.id : null, passRuleId: rule?.id ?? null, gradingScaleId: mix.scaleFrom === "class" ? scaleId : null });
-  const otherRule = mix.ownRule === "another" ? await saveRule("Another", { subjectPassPercent: pick([null, "45"]), minSubjects: pick([null, 2]) }) : null;
+  // The class itself has no pass or fail, whatever the school's rule and the result's own rule say.
+  if (mix.ownRule === "class_no_pass_fail") {
+    const was = (await resultSetupService.listClassDefaults(S.scope, S.year.id)).find((d) => d.classId === c.id);
+    await resultSetupService.saveClassDefaults(S.scope, S.userId, { academicYearId: S.year.id, forClassId: c.id, passRuleId: null, noPassFail: true, gradingScaleId: was?.gradingScaleId ?? null });
+  }
+  const otherRule = mix.ownRule === "another" || (mix.ownRule === "class_no_pass_fail" && chance(0.5)) ? await saveRule("Another", { subjectPassPercent: pick([null, "45"]), minSubjects: pick([null, 2]) }) : null;
 
   // ----- children
   const kids: { id: string; enrollment: string; sectionId: string | null; joined: string; gone?: boolean }[] = [];

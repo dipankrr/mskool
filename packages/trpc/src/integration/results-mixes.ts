@@ -22,7 +22,7 @@ export const SETTINGS = {
   ties: ["competition", "dense"],
   display: ["full_marks", "percent"],
   passRule: ["none", "older", "strict", "minimum", "from_papers"],
-  ownRule: ["no", "another", "no_pass_fail"],
+  ownRule: ["no", "another", "no_pass_fail", "class_no_pass_fail"],
   grace: ["no", "yes"],
   combined: ["no", "average", "add_up"],
   optional: ["no", "optional", "streams"],

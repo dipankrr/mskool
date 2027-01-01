@@ -41,6 +41,35 @@ describe("working out a result", () => {
     expect((await w.see()).passed).toBe(false);
   });
 
+  it("a class with no pass or fail has none in its exams, terms and final, and the nearest choice wins", async () => {
+    const w = await one(1);
+    await w.type(w.kids[0]!.id, "10");
+    const term = { kind: "term" as const, termId: w.S.terms[0]!.id };
+    const all = async () => [(await w.see()).passed, (await w.see(w.kids[0]!.id, term)).passed, (await w.see(w.kids[0]!.id, { kind: "final" })).passed];
+    const rule = (name: string) => resultSetupService.savePassRule(w.S.scope, w.S.userId, { name, subjectPassPercent: "33", minSubjects: null, mustPassSubjectIds: [], failingGrades: [], overallPercentMin: null, grace: null, absentFailsPaper: true, exemptLeavesFullMarks: true });
+    const say = (forClassId: string | null, passRuleId: string | null, noPassFail: boolean) => resultSetupService.saveClassDefaults(w.S.scope, w.S.userId, { academicYearId: w.S.year.id, forClassId, passRuleId, noPassFail, gradingScaleId: null });
+    const strict = await rule("Strict");
+    await say(null, strict.id, false);
+    expect(await all()).toEqual([false, false, false]);
+    await say(w.c.id, null, true);
+    expect(await all()).toEqual([null, null, null]);
+    const child = await w.see();
+    expect([child.percent, child.subjects[0]!.passed]).toEqual(["10.00", null]);
+    await w.publish();
+    // A rule on the term for every class doesn't bring it back; one on this class's own term does.
+    await setup(w.S, { lines: [line(w.e.id)], choice: "one_only", passRuleId: strict.id });
+    expect((await all())[1]).toBe(null);
+    await setup(w.S, { lines: [line(w.e.id)], choice: "one_only", passRuleId: strict.id, forClassId: w.c.id });
+    expect(await all()).toEqual([null, false, null]);
+    // The whole school without, and this class with a rule of its own.
+    await say(null, null, true);
+    await say(w.c.id, null, false);
+    expect((await all())[0]).toBe(null);
+    await say(w.c.id, strict.id, false);
+    expect((await all())[0]).toBe(false);
+    expect(await attempt(() => say(w.c.id, strict.id, true))).toContain("not both");
+  });
+
   it("keeps a subject's full marks when one child is exempt from a part", async () => {
     const w = await one(2);
     const split: Comp[] = [{ name: "Theory", max: 30, pass: 10 }, { name: "Practical", max: 20, pass: 7 }];

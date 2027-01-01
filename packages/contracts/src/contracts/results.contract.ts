@@ -41,6 +41,8 @@ export const saveClassResultDefaultsInput = z.object({
   academicYearId: z.uuid(),
   forClassId: z.uuid().nullable(),
   passRuleId: z.uuid().nullable(),
+  /** Nobody passes or fails, in any exam, term or final. Not together with a rule. */
+  noPassFail: z.boolean().optional(),
   gradingScaleId: z.uuid().nullable(),
 });
 export type SaveClassResultDefaultsInput = z.infer<typeof saveClassResultDefaultsInput>;
@@ -117,12 +119,13 @@ export const resultSetupOutputSchema = z
 export type ResultSetupOutput = z.infer<typeof resultSetupOutputSchema>;
 
 export const classResultDefaultsListSchema = z.array(
-  z.object({ classId: z.uuid().nullable(), passRuleId: z.uuid().nullable(), gradingScaleId: z.uuid().nullable() }),
+  z.object({ classId: z.uuid().nullable(), passRuleId: z.uuid().nullable(), noPassFail: z.boolean(), gradingScaleId: z.uuid().nullable() }),
 );
 
 export const classResultDefaultsOutputSchema = z.object({
   id: z.uuid(),
   passRuleId: z.uuid().nullable(),
+  noPassFail: z.boolean(),
   gradingScaleId: z.uuid().nullable(),
 });
 

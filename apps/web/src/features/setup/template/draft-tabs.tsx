@@ -34,6 +34,7 @@ import {
   setSubjectType,
   termProblems,
   toggleMustPass,
+  toggleNoPassFail,
   typeOfSubject,
   updateGrade,
   updatePassRule,
@@ -431,6 +432,12 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
         </RuleField>
       </div>
 
+      <div className="mt-4">
+        <RuleField label={D.noPassFail} hint={D.noPassFailHint}>
+          <Chips names={draft.classes.map((c) => c.name)} on={(name) => !!draft.classes.find((c) => c.name === name)?.noPassFail} onTap={(name) => onChange(toggleNoPassFail(draft, name))} />
+        </RuleField>
+      </div>
+
       <div className="mt-4 border-t pt-3">
         <button type="button" aria-expanded={open} onClick={() => setOpened(!open)} className="flex w-full items-center gap-2 rounded-lg py-1 text-left">
           <ChevronDownIcon className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} aria-hidden />
@@ -456,25 +463,7 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
             </div>
 
             <RuleField label={R.mustPass} hint={D.mustPassHint}>
-              <div className="flex flex-wrap gap-1.5">
-                {countingSubjects(draft).map((s) => {
-                  const on = p.mustPass.includes(s);
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => onChange(toggleMustPass(draft, s))}
-                      className={cn(
-                        "h-7 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk",
-                        on && "bg-primary-tint font-semibold text-primary-strong shadow-none hover:bg-primary-tint",
-                      )}
-                    >
-                      {s}
-                    </button>
-                  );
-                })}
-              </div>
+              <Chips names={countingSubjects(draft)} on={(s) => p.mustPass.includes(s)} onTap={(s) => onChange(toggleMustPass(draft, s))} />
             </RuleField>
 
             <div className="max-w-[520px] space-y-3">
@@ -497,6 +486,27 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
           </div>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+function Chips({ names, on, onTap }: { names: string[]; on: (name: string) => boolean; onTap: (name: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {names.map((name) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={on(name)}
+          onClick={() => onTap(name)}
+          className={cn(
+            "h-7 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk",
+            on(name) && "bg-primary-tint font-semibold text-primary-strong shadow-none hover:bg-primary-tint",
+          )}
+        >
+          {name}
+        </button>
+      ))}
     </div>
   );
 }

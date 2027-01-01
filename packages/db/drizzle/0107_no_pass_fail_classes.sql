@@ -1,0 +1,1 @@
+ALTER TABLE "class_result_defaults" ADD COLUMN "no_pass_fail" boolean DEFAULT false NOT NULL;

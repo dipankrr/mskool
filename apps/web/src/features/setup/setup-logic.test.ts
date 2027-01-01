@@ -21,6 +21,7 @@ import {
   countingSubjects,
   removeSubject,
   toggleMustPass,
+  toggleNoPassFail,
   toggleSubject,
   updatePassRule,
   updateWeekChange,
@@ -293,6 +294,10 @@ describe("the template draft", () => {
   });
 
   it("must-pass subjects follow a rename and go with a removed subject", () => {
+    const name = draft.classes[0]!.name;
+    const none = toggleNoPassFail(draft, name);
+    expect(none.classes.filter((c) => c.noPassFail).map((c) => c.name)).toEqual([name]);
+    expect(toggleNoPassFail(none, name).classes.some((c) => c.noPassFail)).toBe(false);
     const must = toggleMustPass(draft, "Mathematics");
     expect(ok(renameSubject(must, "Mathematics", "Maths")).passRule.mustPass).toEqual(["Maths"]);
     expect(removeSubject(must, "Mathematics").passRule.mustPass).toEqual([]);
