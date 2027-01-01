@@ -30,7 +30,8 @@ export const settingsCopyBn: Translation<SettingsCopyEn> = {
     email: "ইমেল",
     address: "ঠিকানা",
     established: "প্রতিষ্ঠা",
-    sections: { basics: "মূল তথ্য", contact: "যোগাযোগ", records: "রেকর্ড" },
+    logoHint: "রসিদ, রিপোর্ট কার্ড আর আইডি কার্ডে ছাপা হয়। বাছলেই সেভ হয়ে যায়।",
+    sections: { logo: "স্কুলের লোগো", basics: "মূল তথ্য", contact: "যোগাযোগ", records: "রেকর্ড" },
     fields: {
       name: "নাম",
       nameHint: "রোজ যে নামে স্কুলটাকে সবাই ডাকে।",

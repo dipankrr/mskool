@@ -18,6 +18,8 @@ export type StepCopy = { title: string; cta: string; act: (step: { warn: boolean
 
 const STEPS_EN: Record<string, StepCopy> = {
   "school.details": { title: "School details", cta: "Fill them in", act: () => "/branches?create=details", href: "/branches", time: "2 min", why: "Phone and address print on receipts and report cards." },
+  // The logo box opens on the setup page itself.
+  "school.logo": { title: "School logo", cta: "Add it", act: () => "/setup?create=logo", href: "/settings/school?row=logo", time: "1 min", why: "Shows in the app, and prints on receipts, report cards and ID cards." },
   "school.admissionNumbers": { title: "Admission numbers", cta: "Review", act: () => "/admission-numbers", href: "/admission-numbers" },
   "session.create": { title: "Session", cta: "Add session", act: () => "/setup/start", href: "/sessions", time: "1 min", why: "Every class, fee and mark belongs to a session." },
   "session.firstDay": { title: "Where your school is now", cta: "Answer", act: () => "/setup/start", href: "/setup/start", time: "3 min", why: "Joining partway? This keeps fees and attendance right from your first day." },

@@ -76,6 +76,13 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **34. A fee only some students pay didn't say it is always monthly** (owner). The column now says "Monthly", and the
       menu says so and points to Add a charge for a one-time fee.
 
+## School setup (`/setup`)
+
+- [x] **35. Nothing in setup asked for the school's logo** (owner). It has its own row under School details, which opens the
+      logo box there and can be skipped. The School details form has the logo at the top as well.
+- [ ] **36. "What works already" names things that are done.** "Collecting fees" still says it needs fee plans after they
+      are made, and "Marking attendance" asks for working days that are set. Name only what's missing.
+
 ## Fees already paid (`/fees/old`)
 
 - [x] **14. "Bring in fees from when?" was asked even when a school joined in the session's first month.** Now the session

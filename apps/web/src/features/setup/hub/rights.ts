@@ -10,6 +10,7 @@ export type SetupStatus = Omit<Status, "steps"> & { steps: SetupStepRow[] };
 
 /** Fees are the one area a principal runs the school without: the rest of setup comes with the right to open it. */
 const NEEDS: Record<string, readonly Permission[]> = {
+  "school.logo": ["school:update"],
   "before.oldDues": ["student_fee_assignment:create"],
   "before.feesTaken": ["fee_structure:update", "fee_structure:create"],
   "before.oldPayments": ["student_fee_assignment:create"],

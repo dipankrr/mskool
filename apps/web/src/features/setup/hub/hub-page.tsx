@@ -44,6 +44,8 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { LogoDialog } from "@/features/settings/hub/logo-dialog";
+import { useCreateParam } from "@/lib/use-create-param";
 import { isFinishingLater, startGuide } from "../guide/guide-state";
 import { isUntouched } from "../guide/logic";
 import { SetupLoadError } from "../shared/ui";
@@ -122,9 +124,14 @@ function Hub({ data, school, canWrite }: { data: SetupStatus; school: string; ca
   const defN = data.steps.filter((s) => s.state === "def").length;
   const mods = MODULES.map((m) => ({ ...m, steps: data.steps.filter((s) => s.module === m.key) })).filter((m) => m.steps.length > 0);
   const milestone = useMilestone(data);
+  const { has } = useActiveContext();
+  const [logo, setLogo] = useState(false);
+  // ?create=logo is the logo step's own link.
+  useCreateParam(has("school:update"), (what) => setLogo(what === "logo"));
 
   return (
     <div className="pb-12">
+      {logo ? <LogoDialog onClose={() => setLogo(false)} /> : null}
       <div className="mt-2.5 mb-5 flex flex-wrap items-end gap-4">
         <div className="min-w-0">
           <h1 className="font-heading text-[32px] leading-[1.1] font-semibold tracking-[-0.01em]">{t.title(school)}</h1>
@@ -534,6 +541,7 @@ function SettledRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean 
 
 const SKIPPABLE = new Set([
   "school.details",
+  "school.logo",
   "session.terms",
   "session.calendar",
   "people.classTeachers",

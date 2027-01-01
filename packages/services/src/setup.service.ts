@@ -13,6 +13,7 @@ import {
   feeHeads,
   feeOldClasses,
   feePayments,
+  feePrintSettings,
   feeSessionSettings,
   feeStructureLines,
   feeStructures,
@@ -147,6 +148,7 @@ async function loadFacts(schoolId: string) {
     db
     .select({
       phone: schools.phone,
+      logo: feePrintSettings.logoObjectId,
       city: schools.city,
       prefix: schools.admissionNumberPrefix,
       digits: schools.admissionNumberDigits,
@@ -154,6 +156,8 @@ async function loadFacts(schoolId: string) {
       classTeachersEnabled: schools.classTeachersEnabled,
     })
     .from(schools)
+    // One row a branch (ADR-099).
+    .leftJoin(feePrintSettings, eq(feePrintSettings.schoolId, schools.id))
     .where(eq(schools.id, schoolId)),
     db.select().from(schoolSetup).where(eq(schoolSetup.schoolId, schoolId)),
     db.select({ step: setupStepSkips.step, academicYearId: setupStepSkips.academicYearId }).from(setupStepSkips).where(eq(setupStepSkips.schoolId, schoolId)),
@@ -193,6 +197,7 @@ async function loadFacts(schoolId: string) {
     school: {
       phone: Boolean(school?.phone),
       address: Boolean(school?.city),
+      logo: Boolean(school?.logo),
       admissionFormatSet: Boolean(school && (school.prefix !== "" || school.digits != null || school.start != null)),
       classTeachersEnabled: Boolean(school?.classTeachersEnabled),
     },

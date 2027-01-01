@@ -15,7 +15,7 @@ export type SetupFacts = {
   /** Already marking attendance or billing in this session. */
   live: boolean;
   answers: SetupAnswersInput;
-  school: { phone: boolean; address: boolean; admissionFormatSet: boolean; classTeachersEnabled: boolean };
+  school: { phone: boolean; address: boolean; logo: boolean; admissionFormatSet: boolean; classTeachersEnabled: boolean };
   termCount: number;
   classCount: number;
   classesNoSection: number;
@@ -114,6 +114,12 @@ export const SETUP_STEPS: StepDef[] = [
       f.school.phone && f.school.address
         ? { state: "done", fact: "Phone and address are set" }
         : { state: "todo", fact: !f.school.phone && !f.school.address ? "No phone or address yet" : !f.school.phone ? "No phone number yet" : "No address yet" },
+  },
+  {
+    key: "school.logo",
+    module: "school",
+    title: "School logo",
+    base: (f) => (f.school.logo ? { state: "done", fact: "Logo added" } : { state: "todo", fact: "No logo yet" }),
   },
   {
     key: "school.admissionNumbers",
@@ -534,7 +540,7 @@ export const SETUP_STEPS: StepDef[] = [
  * Skipped for good, not just for the session it was skipped in: these belong
  * to the school, so a new session doesn't ask for them again.
  */
-export const SCHOOL_STEPS = new Set(["school.details", "fees.heads", "exams.subjectTypes", "exams.grading", "exams.passRules", "exams.reportCard", "golive.staffLogins", "staffAttendance.start", "payroll.start"]);
+export const SCHOOL_STEPS = new Set(["school.details", "school.logo", "fees.heads", "exams.subjectTypes", "exams.grading", "exams.passRules", "exams.reportCard", "golive.staffLogins", "staffAttendance.start", "payroll.start"]);
 
 /** The first step of a module a school can run without. */
 const MODULE_STARTS = new Set(["staffAttendance.start", "payroll.start"]);
@@ -593,6 +599,7 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
 /** Steps a school may skip on purpose. Required ones (session, classes…) can't be. */
 export const SKIPPABLE = new Set([
   "school.details",
+  "school.logo",
   "session.terms",
   "session.calendar",
   "people.classTeachers",

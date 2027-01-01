@@ -7,6 +7,7 @@ import type { SetupCopyEn, StepText } from "./copy";
 /** Bangla setup hub strings. Wording rules: docs/design/web/bangla-copy.md. */
 export const STEP_TEXT_BN: Record<string, StepText> = {
   "school.details": { title: "স্কুলের ডিটেলস", cta: "ভরে দিন", time: "2 মিনিট", why: "ফোন আর ঠিকানা রসিদ ও রিপোর্ট কার্ডে ছাপা হয়।" },
+  "school.logo": { title: "স্কুলের লোগো", cta: "অ্যাড করুন", time: "1 মিনিট", why: "অ্যাপে দেখায়, আর রসিদ, রিপোর্ট কার্ড ও আইডি কার্ডে ছাপা হয়।" },
   "school.admissionNumbers": { title: "ভর্তি নম্বর", cta: "দেখে নিন" },
   "session.create": { title: "সেশন", cta: "সেশন অ্যাড", time: "1 মিনিট", why: "সব ক্লাস, ফি আর নম্বর একটা সেশনের মধ্যে থাকে।" },
   "session.firstDay": { title: "আপনার স্কুল এখন কোথায়", cta: "উত্তর দিন", time: "3 মিনিট", why: "মাঝপথে শুরু করছেন? এতে প্রথম দিন থেকেই ফি আর হাজিরা ঠিক থাকবে।" },

@@ -34,7 +34,8 @@ const settingsCopyEn = {
     email: "Email",
     address: "Address",
     established: "Established",
-    sections: { basics: "The basics", contact: "Contact", records: "Records" },
+    logoHint: "Prints on receipts, report cards and ID cards. Saved as soon as you choose it.",
+    sections: { logo: "School logo", basics: "The basics", contact: "Contact", records: "Records" },
     fields: {
       name: "Name",
       nameHint: "What people call this school day to day.",

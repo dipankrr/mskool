@@ -14,6 +14,8 @@ const FACTS: [RegExp, string][] = [
   [/^No phone or address yet$/, "এখনও ফোন বা ঠিকানা নেই"],
   [/^No phone number yet$/, "এখনও ফোন নম্বর নেই"],
   [/^No address yet$/, "এখনও ঠিকানা নেই"],
+  [/^No logo yet$/, "এখনও লোগো নেই"],
+  [/^Logo added$/, "লোগো দেওয়া আছে"],
   [/^Your own format is set$/, "আপনার নিজের ফরম্যাট সেট আছে"],
   [/^Numbered 1, 2, 3… for new admissions$/, "নতুন ভর্তিতে নম্বর 1, 2, 3…"],
   [/^No session yet$/, "এখনও সেশন নেই"],

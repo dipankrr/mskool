@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSetupSteps, isMidYear, type SetupFacts } from "./setup-steps";
+import { buildSetupSteps, isMidYear, SCHOOL_STEPS, SKIPPABLE, type SetupFacts } from "./setup-steps";
 
 const empty: SetupFacts = {
   session: null,
   answered: false,
   live: false,
   answers: {},
-  school: { phone: false, address: false, admissionFormatSet: false, classTeachersEnabled: false },
+  school: { phone: false, address: false, logo: false, admissionFormatSet: false, classTeachersEnabled: false },
   termCount: 0,
   classCount: 0,
   classesNoSection: 0,
@@ -173,6 +173,15 @@ describe("setup steps: day-one questions", () => {
     expect(s["session.firstDay"]!.state).toBe("next");
     expect(s["school.details"]!.state).toBe("todo");
     expect(s["school.details"]!.fact).toBe("No phone or address yet");
+  });
+});
+
+describe("setup steps: the school's logo", () => {
+  it("is to do until one is added, and can be skipped for good", () => {
+    expect(byKey(empty)["school.logo"]!.state).toBe("todo");
+    expect(byKey(empty, ["school.logo"])["school.logo"]!.state).toBe("skip");
+    expect(byKey({ ...empty, school: { ...empty.school, logo: true } })["school.logo"]!.state).toBe("done");
+    expect(SKIPPABLE.has("school.logo") && SCHOOL_STEPS.has("school.logo")).toBe(true);
   });
 });
 
