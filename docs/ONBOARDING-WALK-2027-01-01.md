@@ -39,6 +39,14 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **20. "Never" promised "Term 2 alone" whatever the terms were.** Now a term that ended before the first day has
       "Leave out" under Final result on the draft screen, and the setup list then says it was left out.
 
+## Check the draft (`/setup/template?step=draft`)
+
+- [x] **21. The title and its explanation took too much height** (owner). Now one line. On a computer the screen is one
+      window tall: the title, tabs and buttons stay put and only the table scrolls.
+- [x] **22. Hard to tell which tab is open** (owner). Now the open tab is filled dark.
+- [x] **23. Nothing said the table went on behind the bottom bar** (owner). Now the table has a frame, fades at the cut, and
+      a button says "2 more classes" and scrolls there. Other tabs say "More below". The row in use is tinted green.
+
 ## Fees already paid (`/fees/old`)
 
 - [x] **14. "Bring in fees from when?" was asked even when a school joined in the session's first month.** Now the session

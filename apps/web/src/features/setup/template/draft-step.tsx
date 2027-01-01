@@ -39,6 +39,7 @@ import {
   type Edit,
   type SessionDates,
 } from "./logic";
+import { MoreBelow } from "./more-below";
 
 const D = t.draft;
 
@@ -98,6 +99,8 @@ export function DraftStep({
   const applyFees = trpc.setup.applyFees.useMutation();
   const mayFees = has("fee_structure:create");
   const [busy, setBusy] = useState(false);
+  const foot = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLSpanElement>(null);
 
   const problem = draftProblem(draft, { terms: already.terms, grading: already.scale, calendar: already.calendar, rule: already.rule }, session);
 
@@ -141,13 +144,13 @@ export function DraftStep({
   };
 
   return (
-    <Card className="px-5 pt-6 pb-7 sm:px-[30px] sm:pt-7">
-      <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{D.title}</h1>
-      <p className="mb-3.5 text-[14.5px] text-muted-foreground">
-        {branch ? D.leadCopy(branch) : D.lead(draft.board)} {D.merge}
-      </p>
+    <Card className="px-5 pt-5 pb-7 sm:px-6 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pt-4 lg:pb-0">
+      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+        <h1 className="font-heading text-[22px] leading-[1.2] font-semibold tracking-[-.01em]">{D.title}</h1>
+        <p className="text-[13.5px] text-muted-foreground">{branch ? D.leadCopy(branch) : D.lead(draft.board)}</p>
+      </div>
 
-      <div role="tablist" className="-mx-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] px-5 sm:-mx-[30px] sm:px-[30px]">
+      <div role="tablist" className="-mx-5 flex shrink-0 gap-1 overflow-x-auto border-b [scrollbar-width:none] px-5 py-3 sm:-mx-6 sm:px-6">
         {TAB_ORDER.map((key) => (
           <button
             key={key}
@@ -157,8 +160,8 @@ export function DraftStep({
             ref={tab === key ? openTab : undefined}
             onClick={() => setTab(key)}
             className={cn(
-              "-mb-px mr-[18px] flex h-[42px] shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 font-semibold whitespace-nowrap text-muted-foreground",
-              tab === key && "border-primary text-foreground",
+              "flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold whitespace-nowrap text-muted-foreground",
+              tab === key ? "bg-foreground text-white" : "hover:bg-sunk hover:text-foreground",
             )}
           >
             {D.tabs[key]}
@@ -168,33 +171,43 @@ export function DraftStep({
       </div>
 
       <fieldset disabled={busy} className="contents">
-        {tab === "grid" ? (
-          <>
-            <Legend />
-            <Grid draft={draft} third={third} sectionsPerClass={sectionsPerClass} onChange={onChange} run={run} />
-          </>
-        ) : tab === "terms" ? (
-          <TermsTab draft={draft} have={already.terms} onChange={onChange} />
-        ) : tab === "calendar" ? (
-          <CalendarTab draft={draft} have={already.calendar} session={session} onChange={onChange} />
-        ) : tab === "grading" ? (
-          <GradingTab
-            draft={draft}
-            haveTerms={already.terms}
-            haveScale={already.scale}
-            haveRule={already.rule}
-            firstDay={firstDay}
-            onChange={onChange}
-          />
-        ) : tab === "fees" ? (
-          <FeesTab draft={draft} session={session} mayCreate={mayFees} haveSettings={already.feeSettings} haveTerms={already.terms} yearId={session.id} onChange={onChange} run={run} />
-        ) : (
-          <TypesTab draft={draft} onChange={onChange} run={run} />
-        )}
+        <div
+          key={tab}
+          className={cn("lg:min-h-0 lg:flex-1", tab === "grid" ? "lg:flex lg:flex-col" : "lg:-mx-6 lg:overflow-y-auto lg:px-6 lg:pb-5")}
+        >
+          {tab === "grid" ? (
+            <>
+              <Legend />
+              <Grid draft={draft} third={third} sectionsPerClass={sectionsPerClass} onChange={onChange} run={run} />
+            </>
+          ) : tab === "terms" ? (
+            <TermsTab draft={draft} have={already.terms} onChange={onChange} />
+          ) : tab === "calendar" ? (
+            <CalendarTab draft={draft} have={already.calendar} session={session} onChange={onChange} />
+          ) : tab === "grading" ? (
+            <GradingTab
+              draft={draft}
+              haveTerms={already.terms}
+              haveScale={already.scale}
+              haveRule={already.rule}
+              firstDay={firstDay}
+              onChange={onChange}
+            />
+          ) : tab === "fees" ? (
+            <FeesTab draft={draft} session={session} mayCreate={mayFees} haveSettings={already.feeSettings} haveTerms={already.terms} yearId={session.id} onChange={onChange} run={run} />
+          ) : (
+            <TypesTab draft={draft} onChange={onChange} run={run} />
+          )}
+          <span ref={end} aria-hidden className="block" />
+        </div>
       </fieldset>
 
-      <div className="sticky bottom-0 z-[6] -mx-5 mt-5 -mb-7 flex flex-wrap items-center justify-end gap-3 rounded-b-[14px] border-t bg-white/95 px-5 py-4 backdrop-blur-[8px] sm:-mx-[30px] sm:px-[30px]">
-        <span className={cn("min-w-0 flex-1 basis-64 text-ink-2", canWrite && !problem && "max-sm:hidden")} aria-live="polite">
+      <div
+        ref={foot}
+        className="sticky bottom-0 z-[6] -mx-5 mt-5 -mb-7 flex shrink-0 flex-wrap items-center justify-end gap-3 rounded-b-[14px] border-t bg-card px-5 py-3 sm:-mx-6 sm:px-6 lg:relative lg:mt-0 lg:mb-0"
+      >
+        <MoreBelow key={tab} foot={foot} end={end} />
+        <span className={cn("min-w-0 flex-1 basis-64 text-[13px] text-ink-2", canWrite && !problem && "max-sm:hidden")} aria-live="polite">
           {!canWrite ? (
             D.readOnly
           ) : problem ? (
@@ -278,10 +291,9 @@ function NameButton({ children, title, onClick, className }: { children: string;
   );
 }
 
-const thBase = "sticky top-0 z-[2] h-[54px] border-b bg-card px-0 pb-2 align-bottom text-[12.5px] font-semibold text-ink-2";
-const tdBase = "h-11 border-b p-0 text-center";
-// The shadow paints over the grid's left padding, so columns scrolled under the frozen class column don't peek out beside it.
-const clsCell = "sticky left-0 z-[1] min-w-[84px] bg-card pl-1 text-left font-semibold shadow-[-20px_0_0_0_var(--color-card)] sm:min-w-[110px] sm:shadow-[-30px_0_0_0_var(--color-card)]";
+const thBase = "sticky top-0 z-[2] h-12 border-b border-line-strong bg-sunk px-0 pb-2 align-bottom text-[12.5px] font-semibold text-ink-2";
+const tdBase = "h-[42px] border-b p-0 text-center";
+const clsCell = "sticky left-0 z-[1] min-w-[96px] pl-3 text-left font-semibold sm:min-w-[124px]";
 const addBtn =
   "inline-flex items-center gap-1 rounded-[7px] px-2 py-1 text-[12.5px] font-semibold text-primary-strong hover:bg-primary-tint [&_svg]:size-[13px]";
 const electiveBox = "bg-primary-tint text-primary-strong shadow-[inset_0_0_0_1.5px_var(--primary)] hover:bg-primary-tint hover:shadow-[inset_0_0_0_1.5px_var(--primary)]";
@@ -291,7 +303,7 @@ const chipBtn =
 /** What the two kinds of tick mean. */
 function Legend() {
   return (
-    <p className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-3.5 text-[12.5px] text-muted-foreground">
+    <p className="flex flex-wrap items-center gap-x-5 gap-y-1.5 py-3 text-[12.5px] text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
         <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-primary text-white" aria-hidden>
           <CheckIcon className="size-2.5" strokeWidth={2.6} />
@@ -330,7 +342,7 @@ function Grid({
   const groups = bands(draft);
 
   return (
-    <div className="-mx-5 overflow-auto px-5 pb-1 sm:-mx-[30px] sm:px-[30px]">
+    <div className="overflow-auto rounded-xl border border-line-strong lg:mb-4 lg:min-h-0">
       <table className="w-full border-separate border-spacing-0 text-[13px]">
         <thead>
           <tr>
@@ -353,14 +365,14 @@ function Grid({
                     removeLabel={D.removeSubject(s)}
                   />
                 ) : (
-                  <NameButton title={D.rename(s)} onClick={() => setEditing({ kind: "subject", name: s })}>
+                  <NameButton title={D.rename(s)} onClick={() => setEditing({ kind: "subject", name: s })} className="text-center">
                     {s}
                   </NameButton>
                 )}
-                <small className="block text-[11px] font-medium text-faint">{s === third ? D.thirdLang : " "}</small>
+                {s === third ? <small className="block text-[11px] font-medium text-faint">{D.thirdLang}</small> : null}
               </th>
             ))}
-            <th className={cn(thBase, "min-w-16 text-center")}>
+            <th className={cn(thBase, "min-w-16 pb-1.5 text-center")}>
               {editing?.kind === "newSubject" ? (
                 <InlineName
                   initial=""
@@ -386,13 +398,13 @@ function Grid({
               <tr>
                 <td
                   colSpan={cols}
-                  className="h-[30px] border-b bg-sunk pl-1.5 text-left text-[11.5px] font-semibold tracking-[.05em] text-muted-foreground uppercase"
+                  className="h-[30px] border-b bg-[#FAFBFC] pl-3 text-left text-[11.5px] font-semibold tracking-[.05em] text-muted-foreground uppercase"
                 >
-                  <span className="sticky left-1.5">{g.name}</span>
+                  <span className="sticky left-3">{g.name}</span>
                 </td>
               </tr>
               {g.classes.map((c) => (
-                <tr key={c.name} className="group [&>td]:transition-colors hover:[&>td]:bg-[#FAFBFC]">
+                <tr key={c.name} data-class-row className="group [&>td]:bg-card hover:[&>td]:bg-[#EEF6F1] focus-within:[&>td]:bg-[#EEF6F1]">
                   <td className={cn(tdBase, clsCell)}>
                     {editing?.kind === "class" && editing.name === c.name ? (
                       <InlineName
@@ -515,7 +527,7 @@ function Grid({
             </Fragment>
           ))}
           <tr>
-            <td className={cn(tdBase, clsCell)} colSpan={2}>
+            <td className={cn(tdBase, clsCell, "border-b-0 bg-card")} colSpan={2}>
               {editing?.kind === "newClass" ? (
                 <InlineName
                   initial=""
@@ -533,7 +545,7 @@ function Grid({
                 </button>
               )}
             </td>
-            <td className={tdBase} colSpan={cols - 2} />
+            <td className={cn(tdBase, "border-b-0")} colSpan={cols - 2} />
           </tr>
         </tbody>
       </table>

@@ -112,11 +112,11 @@ const templateCopyEn = {
     },
     title: "Check the draft",
     lead: (board: Board) =>
-      board === "other"
-        ? "This is a school as most of them run. Change anything that's different at yours, then create it in one go."
-        : `This is ${/^[AEIOU]/.test(BOARD_NAMES[board]) ? "an" : "a"} ${BOARD_NAMES[board]} school as most of them run. Change anything that's different at yours, then create it in one go.`,
+      board === "other" ? "Set up the way most schools run. Change what's different at yours." : `Set up the way most ${BOARD_NAMES[board]} schools run. Change what's different at yours.`,
     merge: "Anything your school already has is kept as it is.",
-    leadCopy: (branch: string) => `This is how ${branch} runs, moved into your session. Change anything that's different here, then create it in one go.`,
+    leadCopy: (branch: string) => `Copied from ${branch}, moved into your session. Change what's different here.`,
+    moreBelow: "More below",
+    moreClasses: (n: number) => (n === 1 ? "1 more class" : `${n} more classes`),
     tabs: { grid: "Classes & subjects", types: "Subject types", terms: "Terms", calendar: "Calendar", grading: "Results & grading", fees: "Fees" },
     nextTab: (tab: string) => `Next: ${tab}`,
     fix: "Show me",

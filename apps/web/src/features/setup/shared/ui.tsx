@@ -21,12 +21,16 @@ import { setupFlowCopy as t } from "./copy";
  * question-sized segmented switch.
  */
 
-/** Covers the desk shell: one job and nothing else to click. `width` sets the brand row's max width. */
-export function SetupLayer({ width, children }: { width: string; children: ReactNode }) {
+/**
+ * Covers the desk shell: one job and nothing else to click. `width` sets the brand
+ * row's max width. `fit` keeps a wide screen to one window tall, so what's inside
+ * scrolls instead of the page; a phone still scrolls the page.
+ */
+export function SetupLayer({ width, fit, children }: { width: string; fit?: boolean; children: ReactNode }) {
   return (
     <div data-setup-layer className="fixed inset-0 z-40 overflow-y-auto bg-background">
-      <div className="flex min-h-full flex-col items-center px-4 pt-5 pb-8 sm:px-6 sm:pt-9 sm:pb-10">
-        <Brand className={width} />
+      <div className={cn("flex min-h-full flex-col items-center px-4 pt-5 pb-8 sm:px-6 sm:pt-9 sm:pb-10", fit && "sm:pt-5 lg:h-full lg:pt-4 lg:pb-4")}>
+        <Brand className={cn(width, fit && "sm:mb-4")} />
         {children}
       </div>
     </div>

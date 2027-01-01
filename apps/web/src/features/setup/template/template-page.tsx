@@ -138,9 +138,17 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
 
   if (step === "draft" && draft) {
     return (
-      <SetupLayer width="max-w-[1320px]">
-        <div className="grid w-full max-w-[1320px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:gap-7 xl:grid-cols-[240px_minmax(0,1fr)]">
-          <SetupSteps current={3} after={t.draft.after[tab]} />
+      <SetupLayer width="max-w-[1320px]" fit>
+        <div className="grid w-full max-w-[1320px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:min-h-[460px] lg:flex-1 lg:grid-cols-[210px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-7">
+          <SetupSteps
+            current={3}
+            after={
+              <>
+                {t.draft.after[tab]}
+                <span className="mt-2 block">{t.draft.merge}</span>
+              </>
+            }
+          />
           <DraftStep
             draft={draft.draft}
             session={session}
