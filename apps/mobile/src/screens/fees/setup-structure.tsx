@@ -36,7 +36,7 @@ import { monthGrid, oddFees, usualOf } from "./structure-months";
 import { LineSheet, PeriodSheet, ruleLimits, RuleSheet, ruleWords, StructureEditSheet, type Frequency, type Line, type Period, type Rule } from "./structure-sheets";
 
 const words = feesSetupCopy.structure;
-type Open = { kind: "edit" | "menu" | "print" | "rule" | "rules" } | { kind: "line"; line?: Line } | { kind: "month"; month: string } | { kind: "period"; name: string; period: Period };
+type Open = { kind: "edit" | "menu" | "print" | "rule" | "rules" } | { kind: "line"; line?: Line } | { kind: "month"; month: string } | { kind: "period"; name: string; period: Period; locked: boolean };
 
 /**
  * One class's fees for the session: what it charges, what a family pays in
@@ -242,6 +242,7 @@ export function FeeStructureScreen() {
           feesCopy.line.perPeriod[frequency](formatMoney(line.amount)),
           frequency === "once" ? null : feesCopy.line.periodCount[frequency](line.periods.length),
           line.whoPays === "new_students" ? feesCopy.line.whoPaysNew : null,
+          line.breakup.length ? feesCopy.line.breakup.count(line.breakup.length) : null,
         ]
           .filter(Boolean)
           .join(" · ");
@@ -476,7 +477,7 @@ export function FeeStructureScreen() {
               key={period.id}
               accessibilityRole={canEdit ? "button" : "text"}
               disabled={!canEdit}
-              onPress={() => setOpen({ kind: "period", name: headName(line.feeHeadId), period })}
+              onPress={() => setOpen({ kind: "period", name: headName(line.feeHeadId), period, locked: line.breakup.length > 0 })}
               style={({ pressed }) => [styles.row, styles.sheetRow, index ? styles.divider : null, pressed ? styles.pressed : null]}
               testID={`fee-period-${period.id}`}
             >
@@ -502,7 +503,7 @@ export function FeeStructureScreen() {
           ) : null}
         </Sheet>
       ) : null}
-      {open?.kind === "period" ? <PeriodSheet name={open.name} period={open.period} organizationId={organizationId} schoolId={schoolId} onClose={() => close("period")} onDone={saved} /> : null}
+      {open?.kind === "period" ? <PeriodSheet name={open.name} period={open.period} locked={open.locked} organizationId={organizationId} schoolId={schoolId} onClose={() => close("period")} onDone={saved} /> : null}
       {open?.kind === "rule" ? <RuleSheet structureId={structureId} organizationId={organizationId} schoolId={schoolId} onClose={() => close("rule")} onDone={saved} /> : null}
       {open?.kind === "rules" ? (
         <Sheet title={words.rulesTitle} onClose={() => close("rules")} testID="fee-structure-rules-sheet">

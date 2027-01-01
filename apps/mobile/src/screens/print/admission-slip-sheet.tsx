@@ -91,6 +91,7 @@ export function AdmissionSlipSheet({
     { key: "thermal_80", label: c.roll(80), meta: c.rollMeta },
   ];
   const feeRows: { key: SlipFees; label: string; meta: string; right: [string, string] | null }[] = [
+    { key: "admission_only", label: c.admissionOnly, meta: c.admissionOnlyMeta, right: null },
     {
       key: "admission",
       label: c.admission,
