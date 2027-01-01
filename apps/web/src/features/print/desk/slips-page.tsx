@@ -1,6 +1,6 @@
 "use client";
 
-import type { AdmissionSlipCode, AdmissionSlipFees, AdmissionSlipLayout, MadeFamilyCode } from "@repo/contracts";
+import type { AdmissionSlipCode, AdmissionSlipLayout, MadeFamilyCode } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -10,7 +10,7 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 
 import { printCopy } from "./copy";
-import { paperOf, useSlipPaper } from "./slip-paper";
+import { SLIP_FEES, paperOf, useSlipFees, useSlipPaper } from "./slip-paper";
 import { NoAccess, Options, PageHead, PanelGroup, Pick, PrintLayout, PrintPanel, Tag, Thumb, TickTable, fmtDate, inputClass, openPrint, todayIst, toggleIn, useClassList } from "./ui";
 
 const c = printCopy.slips;
@@ -37,7 +37,7 @@ export function SlipsPage() {
     setPaper(paperOf(next));
     if (next === "two" || next === "one") setA4(next);
   };
-  const [fees, setFees] = useState<AdmissionSlipFees>("admission");
+  const [fees, setFees] = useSlipFees();
   const canCode = has("portal_access:activate");
   const [code, setCode] = useState<AdmissionSlipCode>("new");
   // Codes made on this page: printing the same slips again keeps them.
@@ -156,7 +156,7 @@ export function SlipsPage() {
                 <Options
                   value={fees}
                   onChange={setFees}
-                  options={(["admission", "instalments", "none"] as const).map((k) => ({ value: k, label: c.feesOptions[k]![0], meta: c.feesOptions[k]![1] }))}
+                  options={SLIP_FEES.map((k) => ({ value: k, label: c.feesOptions[k]![0], meta: c.feesOptions[k]![1] }))}
                 />
               </PanelGroup>
             ) : null}

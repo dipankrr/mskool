@@ -152,6 +152,7 @@ export const printCopyEn = {
     rollMeta: "A short parent's copy on a receipt roll",
     fees: "Fees on the slip",
     feesOptions: {
+      admission_only: ["Admission fees only", "One-time fees with their breakup, no monthly fees"],
       admission: ["Fees at admission", "Today's fees line by line, the rest of the session grouped"],
       instalments: ["Every instalment", "One line per fee and month, with due dates"],
       none: ["No fees", "Just the admission"],

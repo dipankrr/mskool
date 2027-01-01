@@ -28,6 +28,8 @@ import { OldPricesNotice } from "../corrections/old-prices";
 import { longDate, monthShort, paise, rupees, rupeesOf } from "../format";
 import { Shell } from "../student/dialogs";
 import { Card, CardHead, Seg, Skeleton, Tag, btn, td, th } from "../ui";
+import { readBreakup, type BreakupRow } from "@repo/contracts/fee-breakup";
+import { BreakupEditor } from "./breakup-editor";
 import { setupCopy } from "./copy";
 import {
   PLAN_COLOURS,
@@ -382,6 +384,11 @@ function PlanView({
                 <tr key={line.id} className="hover:[&>td]:bg-sunk">
                   <td className={cn(td, "py-3 pl-5")}>
                     <b className="font-semibold">{headName(line.feeHeadId)}</b>
+                    {line.breakup.length ? (
+                      <div className="text-xs text-muted-foreground" title={line.breakup.map((part) => `${part.name} ${rupees(part.amount)}`).join("\n")}>
+                        {setupCopy.line.breakup.count(line.breakup.length)}
+                      </div>
+                    ) : null}
                   </td>
                   <td className={td}>
                     <span className="rounded-md bg-area-fees-tint px-[7px] text-xs leading-[21px] font-semibold text-area-fees">{setupCopy.freq[line.frequency]}</span>
@@ -767,6 +774,10 @@ function LineDialog({
   const usual = (id: string): Line["frequency"] => (data.heads?.find((h) => h.id === id)?.category === "one_time" ? "once" : "monthly");
   const [freq, setFreq] = useState<Line["frequency"]>(line?.frequency ?? usual(head));
   const [amount, setAmount] = useState(line ? String(Number(line.amount)) : "");
+  // Null: no breakup. Only a fee charged once can have one (ADR-133).
+  const [rows, setRows] = useState<BreakupRow[] | null>(line?.breakup.length ? line.breakup.map((p) => ({ name: p.name, amount: String(Number(p.amount)) })) : null);
+  const split = freq === "once" && rows ? readBreakup(rows) : null;
+  const price = split ? split.total : amount.trim();
   const [who, setWho] = useState<Line["whoPays"]>(line?.whoPays ?? "everyone");
   const options = trpc.fees.structure.periodOptions.useQuery({ ...writes.scope(), academicYearId: data.yearId, frequency: freq }, { staleTime: 5 * 60 * 1000 });
   const [keys, setKeys] = useState<string[] | null>(line && line.frequency === freq ? line.periods.map((p) => p.periodKey) : null);
@@ -790,7 +801,7 @@ function LineDialog({
   const first = useAskFirst();
   const before = useBeforeEdit();
   const pending = writes.addLine.isPending || writes.updateLine.isPending;
-  const valid = head && isMoneyString(amount.trim()) && chosen.length > 0;
+  const valid = head && isMoneyString(price) && !split?.problem && chosen.length > 0;
 
   const dropped = async () => {
     if (!line || line.periods.every((p) => chosen.includes(p.periodKey))) return null;
@@ -802,7 +813,7 @@ function LineDialog({
   };
 
   const save = async () => {
-    const body = { frequency: freq, amount: amount.trim(), whoPays: who, periodKeys: chosen };
+    const body = { frequency: freq, amount: price, whoPays: who, periodKeys: chosen, breakup: split?.parts ?? [] };
     if (line) await writes.updateLine.mutateAsync({ ...writes.scope(), id: line.id, data: body });
     else await writes.addLine.mutateAsync({ ...writes.scope(), id: planId, data: { ...body, feeHeadId: head } });
     await writes.refresh();
@@ -818,7 +829,7 @@ function LineDialog({
   }
 
   return (
-    <Shell title={line ? w.edit : w.add} confirm={setupCopy.months.save} pending={pending || first.checking} disabled={!valid} onClose={onClose} onSubmit={() => void first.start(dropped, save)}>
+    <Shell wide title={line ? w.edit : w.add} confirm={setupCopy.months.save} pending={pending || first.checking} disabled={!valid} onClose={onClose} onSubmit={() => void first.start(dropped, save)}>
       {line ? (
         <p className="text-[13.5px] font-semibold">{data.heads?.find((h) => h.id === line.feeHeadId)?.name}</p>
       ) : (
@@ -837,7 +848,19 @@ function LineDialog({
         />
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Text id="line-amount" label={w.amount} value={amount} onChange={setAmount} placeholder="0" />
+        {split ? (
+          <div className="grid content-start gap-2 text-sm">
+            <span className="font-medium">{w.amount}</span>
+            <div className="flex h-9 items-center gap-2">
+              <b className="text-base font-semibold tabular-nums">{rupees(split.total)}</b>
+              <span className="text-xs text-muted-foreground">
+                {isMoneyString(amount.trim()) && paise(amount.trim()) !== paise(split.total) ? w.breakup.was(rupees(amount.trim())) : w.breakup.locked}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <Text id="line-amount" label={w.amount} value={amount} onChange={setAmount} placeholder="0" />
+        )}
         <Pick
           id="line-who"
           label={w.who}
@@ -850,6 +873,24 @@ function LineDialog({
           onChange={(v) => setWho(v as Line["whoPays"])}
         />
       </div>
+      {freq === "once" ? (
+        rows ? (
+          <BreakupEditor
+            rows={rows}
+            onChange={setRows}
+            problem={split?.problem ?? null}
+            onRemove={() => {
+              if (split && split.parts.length) setAmount(String(Number(split.total)));
+              setRows(null);
+            }}
+          />
+        ) : (
+          <button type="button" className={cn(btn.ghostSm, "justify-self-start text-primary-strong")} onClick={() => setRows([])}>
+            <PlusIcon aria-hidden />
+            {w.breakup.add}
+          </button>
+        )
+      ) : null}
       {line ? <p className="text-[12.5px] text-muted-foreground">{w.keeps}</p> : null}
       <div className="grid gap-2">
         <span className="text-[13px] font-medium">{w.periods}</span>
@@ -931,13 +972,19 @@ function MonthDialog({ data, writes, month, lines, onClose }: { data: SetupData;
             <b className="font-semibold">{data.heads?.find((h) => h.id === line.feeHeadId)?.name}</b>
             <div className="text-xs text-muted-foreground">{p.label}</div>
           </div>
-          <Text
-            id={`amt-${p.id}`}
-            label={setupCopy.line.amount}
-            value={values[p.id]?.amount ?? ""}
-            onChange={(v) => setValues((x) => ({ ...x, [p.id]: { ...x[p.id]!, amount: v } }))}
-           
-          />
+          {line.breakup.length ? (
+            <div className="pb-2 text-[13.5px]">
+              <b className="font-semibold tabular-nums">{rupees(p.amount)}</b>
+              <div className="text-xs text-muted-foreground">{setupCopy.line.breakup.locked}</div>
+            </div>
+          ) : (
+            <Text
+              id={`amt-${p.id}`}
+              label={setupCopy.line.amount}
+              value={values[p.id]?.amount ?? ""}
+              onChange={(v) => setValues((x) => ({ ...x, [p.id]: { ...x[p.id]!, amount: v } }))}
+            />
+          )}
           <Text id={`due-${p.id}`} label={w.due} type="date" value={values[p.id]?.due ?? ""} onChange={(v) => setValues((x) => ({ ...x, [p.id]: { ...x[p.id]!, due: v } }))} />
         </div>
       ))}

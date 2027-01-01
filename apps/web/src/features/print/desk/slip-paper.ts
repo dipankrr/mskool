@@ -1,33 +1,39 @@
-import type { AdmissionSlipLayout } from "@repo/contracts";
+import type { AdmissionSlipFees, AdmissionSlipLayout } from "@repo/contracts";
 import { useEffect, useState } from "react";
 
-const KEY = "mskool.slip.paper.v1";
-
-/** The admission slip's paper, remembered on this computer: a desk has one printer. */
-export const SLIP_PAPERS = ["a4", "thermal_58", "thermal_80"] as const;
-export type SlipPaper = (typeof SLIP_PAPERS)[number];
-
-export const paperOf = (layout: AdmissionSlipLayout): SlipPaper => (layout === "two" || layout === "one" ? "a4" : layout);
-
-export function useSlipPaper(): [SlipPaper, (paper: SlipPaper) => void] {
-  const [paper, setPaper] = useState<SlipPaper>("a4");
+/** A choice remembered on this computer. A browser that stores nothing starts on the first one. */
+function useKept<T extends string>(key: string, all: readonly T[], first: T): [T, (next: T) => void] {
+  const [value, setValue] = useState<T>(first);
   useEffect(() => {
     try {
-      const saved = SLIP_PAPERS.find((one) => one === localStorage.getItem(KEY));
-      if (saved) setPaper(saved);
+      const saved = all.find((one) => one === localStorage.getItem(key));
+      if (saved) setValue(saved);
     } catch {
-      /* A browser that stores nothing starts on A4. */
+      /* ignore */
     }
-  }, []);
+  }, [key, all]);
   return [
-    paper,
+    value,
     (next) => {
-      setPaper(next);
+      setValue(next);
       try {
-        localStorage.setItem(KEY, next);
+        localStorage.setItem(key, next);
       } catch {
         /* ignore */
       }
     },
   ];
 }
+
+/** The admission slip's paper: a desk has one printer. */
+export const SLIP_PAPERS = ["a4", "thermal_58", "thermal_80"] as const;
+export type SlipPaper = (typeof SLIP_PAPERS)[number];
+
+export const paperOf = (layout: AdmissionSlipLayout): SlipPaper => (layout === "two" || layout === "one" ? "a4" : layout);
+
+export const useSlipPaper = () => useKept<SlipPaper>("mskool.slip.paper.v1", SLIP_PAPERS, "a4");
+
+/** What the slip says about fees: a school prints them all the same way. */
+export const SLIP_FEES = ["admission_only", "admission", "instalments", "none"] as const satisfies readonly AdmissionSlipFees[];
+
+export const useSlipFees = () => useKept<AdmissionSlipFees>("mskool.slip.fees.v1", SLIP_FEES, "admission");
