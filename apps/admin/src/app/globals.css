@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+/* The web desk's fonts and inks (apps/web/src/app/globals.css) on a plain page:
+   white cards, one green, and colour only where something needs a look. */
+@theme {
+  --font-sans: "General Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-heading: "Clash Grotesk", "General Sans", system-ui, sans-serif;
+  --color-page: #f4f5f7;
+  --color-card: #ffffff;
+  --color-ink: #101828;
+  --color-ink-2: #344054;
+  --color-muted: #5d6674;
+  --color-sunk: #f4f5f7;
+  --color-line: rgb(16 24 40 / 0.1);
+  --color-line-strong: rgb(16 24 40 / 0.18);
+  --color-green: #0f7a44;
+  --color-green-strong: #0b6b3a;
+  --color-green-track: #d9ebe1;
+  --color-caution: #b54708;
+  --color-danger: #b42318;
+}
+
+@layer base {
+  html { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  body { background: var(--color-page); color: var(--color-ink); font-size: 14px; line-height: 1.45; }
+  h1, h2 { font-family: var(--font-heading); font-weight: 600; }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-green); outline-offset: 2px; border-radius: 6px; }
+}
+
+@utility card {
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+}
+@utility wait {
+  background: rgb(16 24 40 / 0.07);
+  border-radius: 6px;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: 0.45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
