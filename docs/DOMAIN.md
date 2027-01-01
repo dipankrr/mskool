@@ -111,6 +111,9 @@ Distinctions that are easy to get wrong:
 
 Fee structure and schedule → student is billed → dues are created → parent pays → receipt.
 
+A fee charged once can have a **breakup** (registration, library, sports...). It only prints, on receipts and
+admission slips; the school still bills and collects one fee (ADR-133).
+
 - A fee line's price is its **schedule**, one `fee_line_periods` row per period. A year total
   is the sum of the rows (ADR-058).
 - A due is identified by `period_key` and never changes once created. Structure edits reach

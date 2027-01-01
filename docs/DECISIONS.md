@@ -5518,3 +5518,32 @@ draws it. It never makes, replaces or cancels a code, and refuses one that no lo
 
 **Deferred.** Printing straight from the app over Bluetooth or Wi-Fi; a whole class's due notices on a
 roll (the server can, no screen offers it).
+
+## ADR-133 - A fee's breakup is for paper only
+
+**Status:** accepted on this branch; awaiting the owner's merge. Adds to ADR-059 and ADR-083.
+
+**Context.** Many schools print an admission fee as a long list (registration, library, sports, a development
+fund). Making each one a fee would fill the plan, the dues, the ledger and every report with rows nobody
+collects one by one.
+
+**Decision.**
+
+- **A breakup is names and amounts under a fee charged once.** A part has no due date, no paid mark, no
+  discount and no report. Billing, collecting and balances never read it.
+- **The parts make the amount.** With a breakup the amount is the sum and can't be typed, on the fee or on its
+  month. The server refuses a total that differs.
+- **The line keeps every version** (`fee_structure_lines.breakups`), and a paper looks up the one in force
+  when the fee was first paid. A reprinted receipt keeps its old list, and nothing is copied onto dues.
+- **A paper shows the parts only if they add up to that due.** Otherwise it prints the fee as one line.
+  So a due made before the breakup was typed shows it too, when the amounts agree.
+- **Part paid is never split.** The paper shows the whole fee with its parts, then what was paid and what is
+  left. It never says which part was paid. A concession is its own row.
+- **New students paying more** are two fees: the admission fee for everyone with the breakup, and a second fee
+  for new students only. On paper the second is the last row of the same table, under one total.
+- **The admission slip can print "Admission fees only"**: fees charged once, with a line saying monthly and
+  other fees are not shown. Web and phone remember the choice.
+
+**Consequences.** Copying a plan to a class or the next session copies the breakup. In the next-session setup
+draft, changing that fee's price drops its breakup, since the parts no longer add up. Long lists pack into two
+or three columns to stay on half an A4. Migration 0105.

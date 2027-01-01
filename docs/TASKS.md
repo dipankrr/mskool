@@ -21,6 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
+- **Fee breakup (ADR-133)**: the parts of a once-only fee, typed on the fee plan, printed on receipts and admission slips, and a slip choice "Admission fees only", on web and phone. Migration 0105 is on the shared development database, not on the live one. Not walked: a real printer, a real phone, iOS.
 - **Receipt-roll printing (ADR-132)**: 58mm and 80mm for the receipt, the admission slip, the day's totals, one student's due notice and joining codes, on web and phone (a class's codes on web only). Not walked: any real roll printer, the paper choice on the web admission Done card, the share sheet on Payments, iOS. Open: a whole class's due notices on a roll; printing straight over Bluetooth or Wi-Fi.
 - **No internet and server down (ADR-130)**: built on the phone app and the web desk. Not walked: a real phone, iOS, switching between Wi-Fi and mobile data, the strip with the keyboard open, the web family pages.
 - **Web app as static files (ADR-120)**: built and walked on a local production build (students list and panel, admit, fees in Bangla, sign-in redirects, family page, a school's site and its 404). Open: a check on Vercel itself, publishing from the editor, signing in and out by typing, the enquiry form, Cloudflare. Still heavy: Bangla copy and the database schema in the browser code.
