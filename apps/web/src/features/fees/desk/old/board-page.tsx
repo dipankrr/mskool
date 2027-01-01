@@ -11,7 +11,7 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { longDate, shortDate } from "../format";
+import { longDate, monthLongYear, shortDate } from "../format";
 import { Card, Skeleton, Tag, btn, td, th, type Tone } from "../ui";
 import { oldFeesCopy as t } from "./copy";
 import { rs, useOldFeesBase, type Board } from "./use-old-fees";
@@ -223,8 +223,8 @@ function FromWhen({ data }: { data: Board }) {
     );
   }
   const options = [
-    { value: true, title: t.from.start(longDate(data.session.startDate)), body: t.from.startBody },
-    { value: false, title: t.from.joined(longDate(joined)), body: t.from.joinedBody },
+    { value: true, title: t.from.start(longDate(data.session.startDate)), body: t.from.startBody, example: t.from.startExample },
+    { value: false, title: t.from.joined(longDate(joined)), body: t.from.joinedBody(monthLongYear(joined)), example: t.from.joinedExample },
   ];
   return (
     <Card className="mb-6 p-5">
@@ -242,8 +242,12 @@ function FromWhen({ data }: { data: Board }) {
               data.billFromStart === o.value && "border-primary bg-primary-tint/50",
             )}
           >
-            <b className="text-[14.5px] font-semibold">{o.title}</b>
-            <span className="mt-1 text-[13px] text-muted-foreground">{o.body}</span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <b className="text-[14.5px] font-semibold">{o.title}</b>
+              {o.value ? <Tag tone="pos">{t.from.best}</Tag> : null}
+            </span>
+            <span className="mt-1 text-[13px] text-ink-2">{o.body}</span>
+            <span className="mt-2.5 text-[12.5px] text-muted-foreground">{o.example}</span>
           </button>
         ))}
       </div>

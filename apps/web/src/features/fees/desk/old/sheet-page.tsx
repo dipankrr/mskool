@@ -33,7 +33,7 @@ import { Grid, type Fix, type GridHandlers } from "./grid";
 import { PasteDialog } from "./paste-dialog";
 import { blankSheetHtml } from "./print";
 import { ClassStrip, StudentRail } from "./rail";
-import { columnsOf, feeNames, issueText, newId, rs, useOldFeesBase, useSame, useSheet, type Work } from "./use-old-fees";
+import { columnsOf, feeNames, firstMonthOf, issueText, newId, rs, useOldFeesBase, useSame, useSheet, type Work } from "./use-old-fees";
 
 type Filter = "all" | "untouched" | "check" | "due";
 
@@ -298,6 +298,7 @@ export function OldFeesSheetPage({ classId }: { classId: string }) {
     <StudentRail
       key={open.student.studentId}
       work={open}
+      firstMonth={firstMonthOf(sheet)}
       names={names}
       stamp={day}
       today={sheet.today}
@@ -437,7 +438,7 @@ export function OldFeesSheetPage({ classId }: { classId: string }) {
             {list.length === 0 ? (
               <p className="p-6 text-muted-foreground">{t.noOne}</p>
             ) : (
-              <Grid list={list} columns={columns} names={names} selected={selected} readOnly={readOnly} on={on} fixesOf={fixesOf} spellOut={filter === "check"} />
+              <Grid list={list} firstMonth={firstMonthOf(sheet)} columns={columns} names={names} selected={selected} readOnly={readOnly} on={on} fixesOf={fixesOf} spellOut={filter === "check"} />
             )}
             <ClassStrip sheet={sheet} totals={{ ...totals, received: totals.received + inApp }} onRegister={setRegister} />
           </div>

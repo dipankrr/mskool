@@ -27,6 +27,7 @@ export type GridHandlers = {
  */
 export function Grid({
   list,
+  firstMonth,
   columns,
   names,
   selected,
@@ -36,6 +37,8 @@ export function Grid({
   spellOut,
 }: {
   list: Work[];
+  /** The sheet's first month, for the old due's hint. */
+  firstMonth: string;
   columns: Column[];
   names: Map<string, string>;
   selected: string | null;
@@ -89,7 +92,7 @@ export function Grid({
             <th rowSpan={2} className={cn(head, "-left-px z-30 h-16 min-w-[132px] border-r border-b border-b-line-strong pl-3.5 sm:min-w-[196px]")}>
               {t.grid.student}
             </th>
-            <th rowSpan={2} className={cn(head, "h-16 min-w-[88px] border-r border-b border-r-line-strong border-b-line-strong text-right")} title={t.grid.oldDueHint}>
+            <th rowSpan={2} className={cn(head, "h-16 min-w-[88px] border-r border-b border-r-line-strong border-b-line-strong text-right")} title={t.grid.oldDueHint(firstMonth)}>
               {t.grid.oldDue}
             </th>
             {groups.map((g) => (
