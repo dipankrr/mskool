@@ -28,6 +28,21 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **7. Fees already collected is asked for nothing when joining partway.** Their sheet always shows, so the
       question now shows only when the first day is the session's first day.
 - [x] **8. Dates and questions showed before a session was picked**, based on a guess. They wait for the choice now.
+- [ ] **12. The old dues question mixes two things** (owner). Its hint counts this session's unpaid months, which are
+      already on the fee sheet, so a clerk could enter January twice. Proposal: "Do any families still owe money
+      from last session?", hint "Only what's left from before the session started. This session's unpaid fees
+      come later, on the fee sheet."
+- [ ] **13. Yes and Not sure yet do the same thing** (owner asked what each changes). Proposal: only Yes and No, with
+      "Not sure? Choose Yes."
+
+## Fees already paid (`/fees/old`)
+
+- [ ] **14. "Bring in fees from when?" is asked even when a school joins in the session's first month.** Proposal: skip it
+      and use the session start.
+- [ ] **15. Its two choices don't say which to pick.** Proposal: mark the session start "Best for most schools", with a
+      small example under each.
+- [ ] **16. The old due box says "Still unpaid from last year"**, wrong for a school that brings fees in from its joining
+      day. Proposal: "Still unpaid from before 10 June" for them.
 
 ## Sign-in (`/login`)
 
