@@ -108,7 +108,7 @@ export function HomeAlone({ night, space, error, onRetry, onAdd }: { night: bool
   return (
     <FSkyScreen testID="family-home-empty" hue="blue" bottomSpace={space} backdrop={<Town night={night} />} top={<View style={styles.alone} />}>
       {error ? <FSkyError cause={error} onRetry={onRetry} /> : <FSkyEmpty title={t("noChildren.title")} body={t("noChildren.body")} action={t("addChild.heading")} onAction={onAdd} />}
-      <SignOutButton />
+      <SignOutButton cause={error} />
     </FSkyScreen>
   );
 }

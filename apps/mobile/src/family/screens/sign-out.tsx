@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { logout } from "../../lib/auth";
+import { toFriendlyError } from "../../lib/errors";
 import { useFamilyTheme } from "../theme";
 import { FSheet, FSkyButton, FText } from "../ui";
 
@@ -44,8 +45,16 @@ export function SignOutSheet({ visible, onDismiss }: { visible: boolean; onDismi
   );
 }
 
-/** Sign out as a button of its own, where nothing else could load. */
-export function SignOutButton() {
+/**
+ * Sign out as a button of its own, where this login has nothing to show. Never
+ * beside a failure that trying again can fix (no internet, server down): signing
+ * out doesn't help there, and getting back in needs the connection (ADR-130).
+ */
+export function SignOutButton({ cause }: { cause?: unknown }) {
+  return cause && toFriendlyError(cause).retryable ? null : <SignOutAlone />;
+}
+
+function SignOutAlone() {
   const { t } = useTranslation("family");
   const { error, busy, signOut } = useSignOut();
   return (

@@ -29,7 +29,7 @@ export function FamilyProfile() {
         {query.isError ? (
           <>
             <FSkyError cause={query.error} onRetry={() => void query.refetch()} />
-            <SignOutButton />
+            <SignOutButton cause={query.error} />
           </>
         ) : (
           <FBox style={{ padding: 18 }}>
