@@ -5541,9 +5541,16 @@ collects one by one.
   left. It never says which part was paid. A concession is its own row.
 - **New students paying more** are two fees: the admission fee for everyone with the breakup, and a second fee
   for new students only. On paper the second is the last row of the same table, under one total.
-- **The admission slip can print "Admission fees only"**: fees charged once, with a line saying monthly and
-  other fees are not shown. Web and phone remember the choice.
+- **The admission slip can print "Admission fees only"**, with a line saying monthly and other fees are not
+  shown. Web and phone remember the choice.
+- **The school says which fees those are**: a tick on the fee type, "Part of admission fees"
+  (`fee_heads.part_of_admission`), once for the whole branch. Fees only new students pay always print too. With
+  nothing ticked on a student's plan, the slip goes by what each once-only fee looks like: it has a breakup, is
+  paid, or is due by now. The setup template's Admission Fee comes ticked. A tick per class was refused as
+  repeated work, and one fee with two prices because it changes billing.
+- **"Add first month's fees"** puts the student's first billed month (tuition, bus, a quarter that starts in it)
+  in the same table and total. Never a one-off charge.
 
 **Consequences.** Copying a plan to a class or the next session copies the breakup. In the next-session setup
 draft, changing that fee's price drops its breakup, since the parts no longer add up. Long lists pack into two
-or three columns to stay on half an A4. Migration 0105.
+or three columns to stay on half an A4. Migrations 0105 and 0106.
