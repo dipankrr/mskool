@@ -1,5 +1,5 @@
 import type { Permission } from "./permissions";
-import { ALL_PERMISSIONS } from "./permissions";
+import { ALL_PERMISSIONS, ORG_ONLY_PERMISSIONS } from "./permissions";
 import type { RoleType } from "./roles";
 
 /**
@@ -19,6 +19,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleType, Permission[]> = {
   // Full control of the tenant. The only role that may edit the permission
   // matrix itself or create schools.
   org_admin: ALL_PERMISSIONS,
+
+  // Org admin for one branch (ADR-136): everything there, money and salaries
+  // included. Not what the branches share: the role matrix, the organisation's
+  // settings, its branches and its one website.
+  school_admin: ALL_PERMISSIONS.filter(
+    (p) => !ORG_ONLY_PERMISSIONS.has(p) && !p.startsWith("public_site:"),
+  ),
 
   // Runs one school end to end, but cannot reshape the org or rewrite the
   // permission matrix — that stays with the trust.
@@ -50,6 +57,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleType, Permission[]> = {
     "enrollment:create",
     "enrollment:read",
     "enrollment:update",
+    "enrollment:delete",
     "student:create",
     "student:read",
     "student:update",
@@ -162,6 +170,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleType, Permission[]> = {
     "academic_year:read_history",
     "enrollment:read",
     "enrollment:update",
+    "enrollment:delete",
     "student:create",
     "student:read",
     "student:update",
@@ -331,6 +340,33 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleType, Permission[]> = {
     "academic_year:read",
     "academic_year:read_history",
     "school:read",
+    "announcement:read",
+    "leave:create",
+    "leave:read",
+  ],
+
+  // Admits students and answers the counter (ADR-136): adds and places them,
+  // hands out the family's joining code, prints ID cards, and can say what is
+  // owed. Taking money is off; an org admin may switch on fee_payment:create.
+  front_desk: [
+    "student:create",
+    "student:read",
+    "student:update",
+    "enrollment:create",
+    "enrollment:read",
+    "enrollment:update",
+    "portal_access:read",
+    "portal_access:activate",
+    "id_card:print",
+    "attendance:read",
+    "student_fee_assignment:read",
+    "fee_payment:read",
+    "fee_report:read",
+    "school:read",
+    "class:read",
+    "section:read",
+    "subject:read",
+    "academic_year:read",
     "announcement:read",
     "leave:create",
     "leave:read",

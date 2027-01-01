@@ -26,6 +26,7 @@ export {
   isPermission,
   RESOURCE_ACTIONS,
   RESOURCE_CATEGORIES,
+  ORG_ONLY_PERMISSIONS,
   SENSITIVE_PERMISSIONS,
   SUBJECT_GATED_WRITES,
   type Permission,
@@ -37,6 +38,8 @@ export {
 export {
   DEFAULT_SCOPE_LEVEL,
   isBroaderOrEqual,
+  ADMIN_ROLES,
+  BRANCH_ONLY_ROLES,
   isRoleType,
   isScopeType,
   RESOURCE_MIN_SCOPE,

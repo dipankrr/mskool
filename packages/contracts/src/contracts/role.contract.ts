@@ -97,6 +97,8 @@ export const rolePermissionDefaultsSchema = z.object({
   defaults: z.array(rolePermissionRowSchema),
   /** Permissions re-checked on every use (money, results, access). */
   sensitive: z.array(z.string()),
+  /** Act on the whole organisation: never on a role that is only for one branch (ADR-136). */
+  orgOnly: z.array(z.string()),
 });
 export type RolePermissionDefaults = z.infer<typeof rolePermissionDefaultsSchema>;
 

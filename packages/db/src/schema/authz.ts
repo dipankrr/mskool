@@ -23,11 +23,13 @@ export const scopeTypeEnum = pgEnum("scope_type", [
 
 export const roleTypeEnum = pgEnum("role_type", [
   "org_admin",
+  "school_admin",
   "principal",
   "vice_principal",
   "class_teacher",
   "subject_teacher",
   "accountant",
+  "front_desk",
   "librarian",
   "staff_coordinator",
 ]);

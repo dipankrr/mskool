@@ -70,6 +70,8 @@ export const RESOURCE_ACTIONS = {
   // via endAssignment (append-on-change).
   teacher_assignment: ["create", "read", "update"],
   exam: ["create", "read", "update", "delete", "publish"],
+  // `delete` records a student leaving (ADR-057, ADR-136): its own action so
+  // the front desk can place students without being able to strike them off.
   enrollment: ["create", "read", "update", "delete"],
   // Student ID cards (slice 2a): `manage` owns the template CRUD + adopting
   // starter designs; `print` is the broader read-and-render act — resolving
@@ -135,6 +137,18 @@ export const ALL_PERMISSIONS: Permission[] = Object.entries(
 ).flatMap(([resource, actions]) =>
   (actions as readonly string[]).map((a) => `${resource}:${a}` as Permission),
 );
+
+/**
+ * Permissions that act on the whole organisation. A branch-only role can never
+ * hold them (ADR-136): what roles may do and the branches themselves are
+ * shared, so a switch flipped at one branch would change every other.
+ */
+export const ORG_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
+  "role_permission:update",
+  "org_settings:update",
+  "school:create",
+  "school:delete",
+]);
 
 /** Grouping for the permissions editor UI. Display only. */
 export const RESOURCE_CATEGORIES: Record<string, Resource[]> = {

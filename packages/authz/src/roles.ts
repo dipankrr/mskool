@@ -18,11 +18,15 @@ import { RESOURCE_ACTIONS } from "./permissions";
  */
 export const ROLE_TYPES = [
   "org_admin",
+  // Everything in one branch, nothing that reaches past it (ADR-136).
+  "school_admin",
   "principal",
   "vice_principal",
   "class_teacher",
   "subject_teacher",
   "accountant",
+  // Admissions and the counter (ADR-136).
+  "front_desk",
   "librarian",
   "staff_coordinator",
 ] as const;
@@ -32,6 +36,17 @@ export type RoleType = (typeof ROLE_TYPES)[number];
 export function isRoleType(value: string): value is RoleType {
   return (ROLE_TYPES as readonly string[]).includes(value);
 }
+
+/**
+ * Roles only someone who manages roles for the whole organisation may give,
+ * change or take away, and whose holders' sign-in only they may touch. Anyone
+ * else with `role_assignment:assign` at a branch (a principal) could otherwise
+ * make themselves one, or take over the login of someone who is (ADR-136).
+ */
+export const ADMIN_ROLES: readonly RoleType[] = ["org_admin", "school_admin"];
+
+/** Roles that are always given at one branch, never for the organisation. */
+export const BRANCH_ONLY_ROLES: readonly RoleType[] = ["school_admin"];
 
 /** The four levels a role can be granted at. Broader first. */
 export const SCOPE_TYPES = ["org", "school", "class", "section"] as const;
@@ -57,23 +72,27 @@ export function isBroaderOrEqual(a: ScopeType, b: ScopeType): boolean {
  */
 export const DEFAULT_SCOPE_LEVEL: Record<RoleType, ScopeType> = {
   org_admin: "org",
+  school_admin: "school",
   principal: "school",
   vice_principal: "school",
   // ADR-068: a class teacher looks after one section, not the whole class.
   class_teacher: "section",
   subject_teacher: "section",
   accountant: "school",
+  front_desk: "school",
   librarian: "school",
   staff_coordinator: "org",
 };
 
 export const ROLE_LABELS: Record<RoleType, string> = {
   org_admin: "Organisation Admin",
+  school_admin: "School Admin",
   principal: "Principal",
   vice_principal: "Vice Principal",
   class_teacher: "Class Teacher",
   subject_teacher: "Subject Teacher",
   accountant: "Accountant",
+  front_desk: "Front Desk",
   librarian: "Librarian",
   staff_coordinator: "Staff Coordinator",
 };
