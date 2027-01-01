@@ -118,4 +118,23 @@ describe("renderAdmissionSlips", () => {
     expect(say("joined")).toContain("your password");
     expect(renderAdmissionSlips(base).html).toContain("ask the school office for a joining code");
   });
+
+  it("a receipt roll: one parent copy, without what the office keeps", () => {
+    const code = { kind: "code", code: "042917", until: "2027-02-01" } as const;
+    const doc = renderAdmissionSlips({ ...base, layout: "thermal_58", students: [{ ...student, address: "12 Lake Road", join: code }] });
+    expect(doc).toMatchObject({ width: 164, slips: 1, sheets: 1, fullPage: 0 });
+    for (const kept of ["Riya &lt;Sharma&gt;", "2026/0142", "Class 3", "Neha Sharma", "9832041177", "Admission fee", "R-0871", "042 917", "₹6,500", "₹5,000", "₹1,500"]) {
+      expect(doc.html).toContain(kept);
+    }
+    for (const left of ["OFFICE COPY", "Paste photo", "B+", "Female", "12 Lake Road", "Principal"]) expect(doc.html).not.toContain(left);
+  });
+
+  it("a receipt roll without fees says nothing about money, and grows with the lines", () => {
+    const plain = renderAdmissionSlips({ ...base, layout: "thermal_80", fees: "none" });
+    expect(plain.html).not.toContain("₹");
+    const items = Array.from({ length: 40 }, () => due("Tuition", "2027-01-10", 1500, 0, 1));
+    const long = renderAdmissionSlips({ ...base, layout: "thermal_80", fees: "instalments", students: [{ ...student, items }, student] });
+    expect(long.height).toBeGreaterThan(plain.height * 3);
+    expect(long.sheets).toBe(2);
+  });
 });

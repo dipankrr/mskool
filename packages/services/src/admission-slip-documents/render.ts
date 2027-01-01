@@ -1,6 +1,9 @@
+import type { AdmissionSlipLayout } from "@repo/contracts";
 import { FAMILY_APP_HOST } from "../family-app-link";
 import { A4, esc, longDate } from "../fee-documents/html";
+import { isThermal } from "../fee-documents/thermal";
 import { fitSlip, plainAmount, type FontStep, type SlipFeeItem, type SlipLine } from "./lines";
+import { renderThermalSlips } from "./thermal";
 
 /**
  * Admission slips as finished HTML (ADR-083). Black and white safe, because most
@@ -10,6 +13,7 @@ import { fitSlip, plainAmount, type FontStep, type SlipFeeItem, type SlipLine } 
  * Two copies: the parent's half on top (with the app QR), the office's half
  * below, cut along the dashed line. A student whose fees don't fit half a page
  * gets two full pages instead, one per copy. One page: the parent's copy only.
+ * A receipt roll has its own shorter slip, in thermal.ts.
  *
  * Nothing here reads the database.
  */
@@ -63,7 +67,7 @@ export type SlipStudent = {
 export type SlipRenderInput = {
   school: SlipSchool;
   students: SlipStudent[];
-  layout: "two" | "one";
+  layout: AdmissionSlipLayout;
   fees: "admission" | "instalments" | "none";
   today: string;
   /** The app's link as an SVG QR, or null to leave the app box out. */
@@ -380,6 +384,7 @@ export function renderAdmissionSlips(input: SlipRenderInput): {
   sheets: number;
   fullPage: number;
 } {
+  if (isThermal(input.layout)) return renderThermalSlips(input, input.layout);
   const pages: string[] = [];
   let fullPage = 0;
   for (const student of input.students) {

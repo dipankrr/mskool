@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { amountInWords } from "./amount-words";
 import { dueLabel, esc, fileNameOf, longDate, rupees, type PrintIdentity } from "./html";
-import { dayBookTotals } from "./counter";
+import { dayBookTotals, renderDaySummary } from "./counter";
 import { renderNotices, upiLink } from "./notices";
 import { renderReceipt, type ReceiptData } from "./receipt";
 
@@ -164,6 +164,11 @@ describe("renderReceipt", () => {
     const long = renderReceipt(identity, { ...receipt, lines }, "thermal_58");
     expect(long.height).toBeGreaterThan(short.height);
   });
+
+  it("keeps thermal words inside what the head prints", () => {
+    expect(renderReceipt(identity, receipt, "thermal_58").html).toContain(".sheet{padding:6pt 14pt 10pt");
+    expect(renderReceipt(identity, receipt, "thermal_80").html).toContain(".sheet{padding:6pt 11.5pt 10pt");
+  });
 });
 
 describe("dueLabel", () => {
@@ -247,5 +252,37 @@ describe("day book totals", () => {
     expect(totals.waiting).toBe("500.00");
     expect(totals.refunded).toBe("100.00");
     expect(totals.cashInHand).toBe("900.00");
+  });
+});
+
+describe("renderDaySummary", () => {
+  const pay = (modeLabel: string, total: string, status: string) => ({
+    receiptNumber: "RCP-SECRET",
+    studentName: "Aditi Sharma",
+    classLine: null,
+    modeLabel,
+    reference: null,
+    total,
+    status,
+  });
+
+  it("prints the day book's totals without naming anyone", () => {
+    const { html, width, fileName } = renderDaySummary(
+      identity,
+      {
+        date: "2026-11-02",
+        payments: [pay("Cash", "1000.00", "cleared"), pay("UPI", "250.00", "cleared"), pay("Cash", "70.00", "bounced")],
+        refunds: [{ studentName: "Aditi Sharma", modeLabel: "Cash", amount: "100.00", reason: "x" }],
+      },
+      "thermal_58",
+    );
+    expect(width).toBe(164);
+    expect(fileName).toBe("Day-summary-2026-11-02.pdf");
+    expect(html).toContain("Payments: 2");
+    expect(html).toContain("not counted: 1");
+    expect(html).toContain("₹1,250.00");
+    expect(html).toContain("₹900.00");
+    expect(html).not.toContain("Aditi");
+    expect(html).not.toContain("RCP-SECRET");
   });
 });

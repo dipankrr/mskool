@@ -1936,6 +1936,10 @@ export const FEE_DOCUMENT_KINDS = [
 ] as const;
 export type FeeDocumentKind = (typeof FEE_DOCUMENT_KINDS)[number];
 
+/** Receipt-roll paper: 58mm and 80mm (ADR-132). */
+export const thermalPaperSchema = z.enum(["thermal_58", "thermal_80"]);
+export type ThermalPaper = z.infer<typeof thermalPaperSchema>;
+
 export const feeReceiptLayoutSchema = z.enum([
   "a4_full",
   "a4_half_two",
@@ -1975,6 +1979,8 @@ export type FeeDocumentDefaultersInput = z.infer<typeof feeDocumentDefaultersSch
 export const feeDocumentDayBookSchema = z.object({
   academicYearId: z.uuid(),
   date: isoDate,
+  /** On a receipt roll only the day's totals print; left out, the whole book on A4. */
+  paper: thermalPaperSchema.optional(),
 });
 export type FeeDocumentDayBookInput = z.infer<typeof feeDocumentDayBookSchema>;
 

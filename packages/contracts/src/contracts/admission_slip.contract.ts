@@ -16,8 +16,11 @@ import { imageRefSchema } from "./storage.contract";
 const isoDate = z.iso.date();
 const money = z.string();
 
-/** Two copies (parent + office) on half A4 each, or one full page. */
-export const admissionSlipLayoutSchema = z.enum(["two", "one"]);
+/**
+ * Two copies (parent + office) on half A4 each, one full page, or the parent's
+ * copy on a receipt roll, which leaves out what the office keeps (ADR-132).
+ */
+export const admissionSlipLayoutSchema = z.enum(["two", "one", "thermal_58", "thermal_80"]);
 export type AdmissionSlipLayout = z.infer<typeof admissionSlipLayoutSchema>;
 
 /**

@@ -3,6 +3,7 @@ import { todayInIst } from "./enrollment-status";
 import {
   renderChequeList,
   renderDayBook,
+  renderDaySummary,
   type ChequeRow,
   type DayBookPayment,
 } from "./fee-documents/counter";
@@ -566,7 +567,7 @@ export class FeeDocumentsService {
         total: row.totalAmount ?? row.amount,
         status: row.paymentStatus,
       }));
-    return renderDayBook(identity, {
+    const day = {
       date: input.date,
       payments: rows,
       refunds: [
@@ -583,7 +584,8 @@ export class FeeDocumentsService {
           reason: `Reversed: ${row.description ?? ""}`,
         })),
       ],
-    });
+    };
+    return input.paper ? renderDaySummary(identity, day, input.paper) : renderDayBook(identity, day);
   }
 
   /** Payments as the screen lists them, with their total. */

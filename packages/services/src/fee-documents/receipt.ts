@@ -1,4 +1,4 @@
-import type { FeeDocument, FeeReceiptLayout } from "@repo/contracts";
+import type { FeeDocument, FeeReceiptLayout, ThermalPaper } from "@repo/contracts";
 import { toCents } from "../fees-maths";
 import { amountInWords } from "./amount-words";
 import {
@@ -14,6 +14,7 @@ import {
   titleOf,
   type PrintIdentity,
 } from "./html";
+import { isThermal, textHeight, thermalCss, thermalWidth } from "./thermal";
 
 export type ReceiptData = {
   receiptNumber: string;
@@ -37,8 +38,6 @@ export type ReceiptData = {
 
 /** More lines than this won't fit half a sheet, so the receipt takes a full page. */
 export const HALF_PAGE_MAX_LINES = 9;
-
-const THERMAL_WIDTH = { thermal_58: 164, thermal_80: 227 } as const;
 
 const STAMP: Record<string, string> = {
   cancelled: "CANCELLED",
@@ -99,42 +98,43 @@ ${signatureBlock(identity.signatureLabel)}
 ${footerBlock(identity)}`;
 }
 
-/**
- * Roughly how tall a thermal receipt is, since that paper has no fixed length and
- * the phone needs a page height. Measured against rendered PDFs; a little slack
- * only feeds a little more paper.
- */
-function thermalHeight(identity: PrintIdentity, data: ReceiptData, width: number): number {
-  const perLine = width < 200 ? 17 : 15;
-  const lineCount =
-    data.lines.length * 1.4 +
-    identity.headerLines.length +
-    identity.subLines.length +
-    identity.footerLines.length +
-    (data.reference ? 1 : 0) +
-    (data.bankName ? 1 : 0) +
-    (data.remarks ? 2 : 0) +
-    (positive(data.discount) ? 1 : 0) +
-    (positive(data.lateFee) ? 1 : 0) +
-    (positive(data.refunded) ? 1 : 0);
-  return Math.ceil(200 + (identity.logoDataUri ? 40 : 0) + lineCount * perLine);
+function thermalHeight(identity: PrintIdentity, data: ReceiptData, paper: ThermalPaper): number {
+  const small = (text: string) => ({ text, size: 7, gap: 3 });
+  const row = (text: string) => ({ text, size: 7.5, share: 0.6, gap: 5 });
+  return Math.ceil(
+    112 +
+      (identity.logoDataUri ? 36 : 0) +
+      (STAMP[data.status] ? 28 : 0) +
+      textHeight(paper, [
+        { text: identity.schoolName, size: 10 },
+        ...[...identity.headerLines, identity.addressLine, identity.contactLine, identity.affiliationLine, ...identity.subLines].map(
+          (text) => ({ text, size: 7 }),
+        ),
+        { text: titleOf(identity, "receipt"), size: 8.5 },
+        ...[
+          `Receipt No: ${data.receiptNumber}`,
+          `Date: ${longDate(data.paymentDate)}`,
+          `Student: ${data.studentName}`,
+          `Admission No: ${data.admissionNumber}`,
+          data.classLine ? `Class: ${data.classLine}` : "",
+        ].map((text) => ({ text, size: 8 })),
+        ...data.lines.map((line) => row(line.label)),
+        row(positive(data.lateFee) ? "Late fee" : ""),
+        small(identity.showAmountInWords ? amountInWords(data.total) : ""),
+        small(
+          [`Paid by: ${data.modeLabel}`, data.reference, data.bankName, data.chequeDate ? longDate(data.chequeDate) : null]
+            .filter(Boolean)
+            .join(" · Cheque: "),
+        ),
+        small(positive(data.discount) ? `Discount given: ${rupees(data.discount)}` : ""),
+        small(positive(data.refunded) ? `Refunded: ${rupees(data.refunded)}` : ""),
+        small(data.status === "pending" ? "Subject to the money reaching the school." : ""),
+        small(data.remarks ? `Note: ${data.remarks}` : ""),
+        { text: identity.signatureLabel, size: 7, share: 0.7 },
+        ...identity.footerLines.map((text) => ({ text, size: 6.5 })),
+      ]),
+  );
 }
-
-const THERMAL_CSS = `
-body{font-size:8pt}
-.sheet{padding:6pt 7pt}
-.school{flex-direction:column;gap:3pt}
-.school-name{font-size:10pt}
-.school-extra,.school-line{font-size:7pt}
-.logo{width:30pt;height:30pt}
-.doc-title{margin:4pt 0;padding:2pt 0;font-size:8.5pt}
-.facts{display:block;margin-bottom:3pt}
-th,td{padding:2pt 1pt;font-size:7.5pt}
-.words,.meta,.note{font-size:7pt;margin-top:3pt}
-.sign{width:70%;margin-top:18pt;font-size:7pt}
-.foot{font-size:6.5pt;margin-top:5pt}
-.stamp{font-size:14pt;border-width:1.5pt;padding:2pt 6pt;top:30%}
-`;
 
 // A hair under a full page, so rounding never spills a blank second sheet.
 const HALF_CSS = `
@@ -165,15 +165,14 @@ export function renderReceipt(
   const fileName = fileNameOf("Receipt", data.receiptNumber);
   const title = titleOf(identity, "receipt");
 
-  if (layout === "thermal_58" || layout === "thermal_80") {
-    const width = THERMAL_WIDTH[layout];
-    const size = { width, height: thermalHeight(identity, data, width) };
+  if (isThermal(layout)) {
+    const size = { width: thermalWidth(layout), height: thermalHeight(identity, data, layout) };
     return {
       html: pageShell({
         title,
         size,
         identity,
-        css: THERMAL_CSS,
+        css: thermalCss(layout),
         body: `<div class="sheet">${receiptBody(identity, data, null)}</div>`,
       }),
       fileName,
