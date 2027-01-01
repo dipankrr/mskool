@@ -203,6 +203,8 @@ export const printCopy = {
     fees: "Fees on the slip",
     admissionOnly: "Admission fees only",
     admissionOnlyMeta: "One-time fees with their breakup, no monthly fees",
+    firstMonth: "Add first month's fees",
+    firstMonthMeta: "Tuition, bus and others, in the same total",
     admission: "Fees at admission",
     admissionMeta: "Today's fees line by line, the rest of the session grouped",
     instalments: "Every instalment",

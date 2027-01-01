@@ -15,9 +15,9 @@ export type SlipFees = "admission_only" | "admission" | "instalments" | "none";
 export type SlipRange = "today" | "week" | "month" | "session";
 /** Whether the slip carries the family app's joining code (ADR-100). */
 export type SlipCode = "new" | "none";
-export type SlipPrefs = { layout: SlipLayout; fees: SlipFees; code: SlipCode; range: SlipRange };
+export type SlipPrefs = { layout: SlipLayout; fees: SlipFees; firstMonth: boolean; code: SlipCode; range: SlipRange };
 
-const DEFAULTS: SlipPrefs = { layout: "two", fees: "admission", code: "new", range: "week" };
+const DEFAULTS: SlipPrefs = { layout: "two", fees: "admission", firstMonth: false, code: "new", range: "week" };
 
 let store: Record<string, SlipPrefs> = {};
 let loaded = false;

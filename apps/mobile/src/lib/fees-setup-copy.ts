@@ -16,6 +16,8 @@ export const feesSetupCopy = {
     unused: "Not used yet",
     gst: (rate: string | null) => (rate ? `GST ${rate}%` : "GST applies"),
     more: "Short code, note and GST",
+    admission: "Part of admission fees",
+    admissionHint: "Prints on the admission slip. Fees only new students pay always print there.",
   },
 
   structure: {

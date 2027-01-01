@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { AdmissionSlipSummary } from "@repo/contracts";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { Notice } from "../../components/notice";
+import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
 import { usePermissions } from "../../hooks/use-permissions";
 import { rememberSlipCodes, rememberedSlipCodes, setSlipPrefs, useSlipPrefs, type SlipFees, type SlipLayout } from "../../lib/admission-slip-prefs";
@@ -64,13 +65,13 @@ export function AdmissionSlipSheet({
   const summaryFees = single?.fees ?? null;
   const firstName = single?.name.split(" ")[0] ?? "";
   const needsFull =
-    !many && layout === "two" && fees !== "none" && summaryFees !== null && !summaryFees.fitsHalf[fees];
+    !many && layout === "two" && fees !== "none" && summaryFees !== null && !summaryFees.fitsHalf[fees === "admission_only" && prefs.firstMonth ? "admission_first_month" : fees];
 
   const run = async (kind: "print" | "share") => {
     setError(null);
     setBusy(kind);
     try {
-      const doc = await document.mutateAsync({ organizationId, schoolId, studentIds, layout, fees, code, made: code === "replace" ? [] : rememberedSlipCodes() });
+      const doc = await document.mutateAsync({ organizationId, schoolId, studentIds, layout, fees, firstMonth: prefs.firstMonth, code, made: code === "replace" ? [] : rememberedSlipCodes() });
       rememberSlipCodes(doc.codes);
       setCodesOut(doc.codesOut);
       if (code === "replace") setReplace(false);
@@ -186,8 +187,8 @@ export function AdmissionSlipSheet({
           {feeRows.map((row) => {
             const on = row.key === fees;
             return (
+              <Fragment key={row.key}>
               <Pressable
-                key={row.key}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: on }}
                 accessibilityLabel={`${row.label}, ${row.meta}`}
@@ -207,6 +208,18 @@ export function AdmissionSlipSheet({
                   </View>
                 ) : null}
               </Pressable>
+              {on && row.key === "admission_only" ? (
+                <View style={s.sub}>
+                  <SwitchRow
+                    label={c.firstMonth}
+                    help={c.firstMonthMeta}
+                    value={prefs.firstMonth}
+                    onChange={(firstMonth) => setSlipPrefs(schoolId, { firstMonth })}
+                    testID="slip-first-month"
+                  />
+                </View>
+              ) : null}
+              </Fragment>
             );
           })}
         </>
@@ -307,6 +320,7 @@ function PaperThumb({ kind, on }: { kind: SlipLayout; on: boolean }) {
 
 const s = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
+  sub: { paddingHorizontal: spacing.md },
   bold: { fontFamily: fontFamily.semibold },
   lay: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   lt: { flexGrow: 1, flexBasis: "46%", flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.canvas },
