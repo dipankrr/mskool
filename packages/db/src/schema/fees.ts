@@ -91,6 +91,10 @@ export const feeHeads = pgTable(
 
     category: feeHeadCategoryEnum().notNull().default("regular"),
 
+    // Prints under "Admission fees only" on the admission slip (ADR-133). Paper
+    // only: billing never reads it.
+    partOfAdmission: boolean().notNull().default(false),
+
     // GST applicability — flags only in v1 (plan deferral: no tax reporting).
     isTaxable: boolean().notNull().default(false),
     taxPercentage: numeric({ precision: 5, scale: 2 }),

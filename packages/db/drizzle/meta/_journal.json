@@ -743,6 +743,13 @@
       "when": 1798794327637,
       "tag": "0105_fee_breakups",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798801722326,
+      "tag": "0106_part_of_admission",
+      "breakpoints": true
     }
   ]
 }
