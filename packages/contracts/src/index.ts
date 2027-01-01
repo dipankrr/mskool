@@ -129,3 +129,6 @@ export * from "./contracts/old-fees.contract";
 
 // Notices (ADR-119): written by the school, read and answered by families and staff.
 export * from "./contracts/notice.contract";
+
+// The platform owner's dashboard (ADR-135): every school, read-only.
+export * from "./contracts/platform.contract";
