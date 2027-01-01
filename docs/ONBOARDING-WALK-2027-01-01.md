@@ -47,6 +47,17 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **23. Nothing said the table went on behind the bottom bar** (owner). Now the table has a frame, fades at the cut, and
       a button says "2 more classes" and scrolls there. Other tabs say "More below". The row in use is tinted green.
 
+- [x] **24. "Final result" took it for granted that every school adds up its terms by %** (owner). Now it asks how the
+      year's result is made: by term weights, average of the terms, last term only, or decide later. Copying a branch
+      brings its answer too, and says so when that branch uses a way this screen doesn't have.
+- [x] **25. "Passing" showed nine settings and didn't say what they were for** (owner). Now it shows the pass mark and
+      "every subject / at least N". The rest is under "More rules", which names what's set while it's closed.
+- [x] **26. "Failing grades" had to be typed, and was hard to follow** (owner). Gone from this screen. In Exam setup, on
+      web and phone, it's now ticks on the scale's own grades. Typing also had a fault: a grade like "Low" was saved as
+      "LOW" and never matched.
+- [ ] **27. Nursery to UKG need "no pass or fail"** (owner). Exists only per class and per result in Exam setup, and never
+      for a single exam.
+
 ## Fees already paid (`/fees/old`)
 
 - [x] **14. "Bring in fees from when?" was asked even when a school joined in the session's first month.** Now the session

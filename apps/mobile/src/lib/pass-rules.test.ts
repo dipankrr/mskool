@@ -1,4 +1,4 @@
-import { emptyRuleForm, formOf, olderRuleLine, parseRuleForm, ruleLines } from "./pass-rules";
+import { emptyRuleForm, formOf, gradeChoices, olderRuleLine, parseRuleForm, ruleLines } from "./pass-rules";
 import type { PassRule } from "./pass-rules";
 
 const icse: PassRule = {
@@ -42,8 +42,14 @@ describe("pass rules", () => {
     if (!parsed.ok) expect(Object.keys(parsed.errors).sort()).toEqual(["grace", "minSubjects", "name", "subjectPassPercent"]);
   });
 
-  it("failing grades are split, upper-cased and de-duplicated", () => {
-    const parsed = parseRuleForm({ ...emptyRuleForm(), name: "Grades", failingGrades: "e, e2 E" });
-    expect(parsed.ok && parsed.value.failingGrades).toEqual(["E", "E2"]);
+  it("offers the scales' grades as they're written, and keeps one no scale has now", () => {
+    const scales = [
+      { isActive: true, bands: [{ gradeLabel: "Good" }, { gradeLabel: "Low" }] },
+      { isActive: true, bands: [{ gradeLabel: "A" }, { gradeLabel: "Low" }] },
+      { isActive: false, bands: [{ gradeLabel: "Old" }] },
+    ];
+    expect(gradeChoices(scales, ["Low", "E"])).toEqual(["Good", "Low", "A", "E"]);
+    const parsed = parseRuleForm({ ...emptyRuleForm(), name: "Grades", failingGrades: ["Low"] });
+    expect(parsed.ok && parsed.value.failingGrades).toEqual(["Low"]);
   });
 });

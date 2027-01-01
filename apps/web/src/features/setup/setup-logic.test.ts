@@ -26,7 +26,10 @@ import {
   updateWeekChange,
   countTerm,
   draftProblem,
+  finalBy,
   finishedTerms,
+  lastTerm,
+  setFinalBy,
   leaveOutTerm,
   gradeRange,
   removeGrade,
@@ -209,6 +212,17 @@ describe("the template draft", () => {
   it("flags weights that don't add up to 100", () => {
     expect(termProblems(draft).weightOff).toBe(false);
     expect(termProblems(updateTerm(draft, 0, { weightage: 50 }))).toMatchObject({ weightOff: true, sum: 110 });
+  });
+
+  it("asks how the year's result is made, and checks the weights only when they're used", () => {
+    expect(finalBy(draft)).toBe("weighted"); // a draft saved before the question
+    const off = updateTerm(draft, 0, { weightage: 50 });
+    for (const by of ["average", "last", "later"] as const) expect(termProblems(setFinalBy(off, by)).weightOff).toBe(false);
+    const back = setFinalBy(setFinalBy(off, "later"), "weighted");
+    expect(back.terms.map((x) => x.weightage)).toEqual([50, 50]);
+    // Weights that were fine come back as typed.
+    expect(setFinalBy(setFinalBy(draft, "last"), "weighted").terms).toEqual(draft.terms);
+    expect(lastTerm({ ...draft, terms: [...draft.terms].reverse() })?.name).toBe(draft.terms[1]!.name);
   });
 
   it("never lets a grade count, and names new types apart", () => {

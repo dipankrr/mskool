@@ -17,8 +17,9 @@ import { ThemedText } from "../../../components/themed-text";
 import { useBranchMeta } from "../../../hooks/use-active-context";
 import { copy } from "../../../lib/copy";
 import { errorMessage } from "../../../lib/errors";
-import { emptyRuleForm, formOf, olderRuleLine, parseRuleForm, ruleLines } from "../../../lib/pass-rules";
+import { emptyRuleForm, formOf, gradeChoices, olderRuleLine, parseRuleForm, ruleLines } from "../../../lib/pass-rules";
 import type { PassRule, RuleForm, RuleFormErrors } from "../../../lib/pass-rules";
+import { trpc } from "../../../lib/trpc";
 import { colors } from "../../../theme/brand-admin";
 import { spacing, touch } from "../../../theme/tokens";
 import { QuietChip, SectionHead } from "../grading/ui";
@@ -62,8 +63,9 @@ const t = {
   mustPassHelp: "Tap to add or remove.",
   overall: "Overall at least",
   overallHelp: "Blank for no overall minimum.",
-  failingGrades: "Grades that fail a graded subject",
-  failingGradesHelp: "Like E or E1, E2. Blank if no grade fails.",
+  failingGrades: "Grades that count as a fail",
+  failingGradesHelp: "Only for subjects given a grade instead of marks. None picked: no grade fails.",
+  noScales: "Add a grading scale first.",
   grace: "Grace marks",
   graceHelp: "Rescues a near miss, up to these limits.",
   gracePer: "Up to, a subject",
@@ -274,6 +276,9 @@ export function PassRulesScreen() {
 function RuleSheet({ rule, subjects, onClose }: { rule: PassRule | null; subjects: { id: string; name: string }[]; onClose: () => void }) {
   const actions = useSetupActions();
   const [form, setForm] = useState<RuleForm>(() => (rule ? formOf(rule) : emptyRuleForm()));
+  const { args, scope } = useSetupArgs();
+  const scales = trpc.exam.gradingScales.list.useQuery(args, { enabled: Boolean(args.organizationId) && scope.canRead, staleTime: 60_000 });
+  const grades = gradeChoices(scales.data ?? [], rule?.failingGrades ?? []);
   const [errors, setErrors] = useState<RuleFormErrors>({});
   const [serverError, setServerError] = useState<unknown>(null);
   const [confirmRetire, setConfirmRetire] = useState(false);
@@ -366,7 +371,30 @@ function RuleSheet({ rule, subjects, onClose }: { rule: PassRule | null; subject
           </View>
         </View>
         <FormField label={t.overall} value={form.overallPercentMin} onChangeText={(v) => set("overallPercentMin", v)} suffix="%" keyboardType="decimal-pad" help={t.overallHelp} error={errors.overallPercentMin} testID="pass-rule-overall" />
-        <FormField label={t.failingGrades} value={form.failingGrades} onChangeText={(v) => set("failingGrades", v)} autoCapitalize="characters" help={t.failingGradesHelp} testID="pass-rule-failing-grades" />
+        <View style={styles.gapSm}>
+          <ThemedText variant="bodyStrong">{t.failingGrades}</ThemedText>
+          <ThemedText variant="meta">{t.failingGradesHelp}</ThemedText>
+          {scales.isSuccess && grades.length === 0 ? <ThemedText variant="meta">{t.noScales}</ThemedText> : null}
+          <View style={styles.chips}>
+            {grades.map((grade) => {
+              const on = form.failingGrades.includes(grade);
+              return (
+                <Pressable
+                  key={grade}
+                  onPress={() => set("failingGrades", on ? form.failingGrades.filter((x) => x !== grade) : [...form.failingGrades, grade])}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  style={[styles.chip, on ? styles.chipOn : null]}
+                  testID={`pass-rule-fails-${grade}`}
+                >
+                  <ThemedText variant="meta" color={on ? colors.accentDeep : colors.ink}>
+                    {grade}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
         <SwitchRow label={t.grace} help={t.graceHelp} value={form.graceOn} onChange={(v) => set("graceOn", v)} testID="pass-rule-grace" />
         {form.graceOn ? (
           <View style={styles.pair}>

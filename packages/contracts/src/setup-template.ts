@@ -322,6 +322,13 @@ export const passRuleName = (p: Pick<TemplateDraft["passRule"], "name" | "percen
 
 // ---------------------------------------------------------------- the draft
 
+/**
+ * Ways to make the year's result: by the terms' weights, each counted term the
+ * same, the last term alone, or not chosen yet (the first publish asks then).
+ */
+export const FINAL_BY = ["weighted", "average", "last", "later"] as const;
+export type FinalBy = (typeof FINAL_BY)[number];
+
 const isoDate = z.iso.date();
 const weekSchema = z
   .array(z.enum(["working", "half_day", "weekend"]))
@@ -374,6 +381,8 @@ export const templateDraftSchema = z.object({
       }),
     )
     .max(20),
+  /** How the year's result is made. Left out = by the terms' weights, as drafts saved before the question are. */
+  finalBy: z.enum(FINAL_BY).optional(),
   calendar: z.object({
     week: weekSchema,
     /** Parts of the year with a different week: "half-day Tuesdays from November". */

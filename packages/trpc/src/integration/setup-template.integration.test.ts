@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft } from "@repo/contracts/setup-template";
+import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft, type FinalBy } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
   academicCalendar,
@@ -212,12 +212,12 @@ describe("a school that started on its own", () => {
   });
 
   it("a finished term left out of the final result: what counts is saved, and its marks aren't asked for", async () => {
-    const final = async (weights: number[], code: string) => {
+    const final = async (weights: number[], code: string, finalBy?: FinalBy) => {
       const { scope, yearId } = await emptySchool(`Left out ${code}`, code);
       await setupService.saveAnswers(scope, w.adminId, { answers: { oldDues: "no", examHeld: "yes" }, onMskoolFrom: "2027-01-10" });
       const answers = { ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 1, sectionsPerClass: 1, ...(weights.length === 3 ? { exams: "three_terms" as const } : {}) };
       const draft = buildTemplateDraft(answers, session);
-      await setupTemplateService.applyTemplate(scope, w.adminId, { ...draft, terms: draft.terms.map((t, i) => ({ ...t, weightage: weights[i]! })) });
+      await setupTemplateService.applyTemplate(scope, w.adminId, { ...draft, ...(finalBy ? { finalBy } : {}), terms: draft.terms.map((t, i) => ({ ...t, weightage: weights[i]! })) });
       const made = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, yearId)).orderBy(terms.sequenceNumber);
       const setup = await resultSetupService.getSetup(scope, { academicYearId: yearId, forClassId: null, kind: "final", termId: null, examId: null });
       const step = (await setupService.getStatus(scope)).steps.find((x) => x.key === "before.termOneMarks");
@@ -234,6 +234,12 @@ describe("a school that started on its own", () => {
     // Terms 1 and 2 are both over by 10 January and only the first is left out: Term 2 still needs its marks.
     expect(three).toMatchObject({ choice: "weighted", lines: [[1, 40], [2, 60]], step: ["wait", expect.any(String)] });
     expect(both).toMatchObject({ choice: "weighted", lines: [[0, 40], [1, 60]], step: ["wait", expect.any(String)] });
+    // The other answers. Weights left over from before the switch don't matter.
+    const [average, some, lastOnly, later] = [await final([30, 30, 50], "LO5", "average"), await final([0, 50, 50], "LO6", "average"), await final([30, 30, 50], "LO7", "last"), await final([40, 60], "LO8", "later")];
+    expect(average).toMatchObject({ choice: "average", lines: [[0, null], [1, null], [2, null]] });
+    expect(some).toMatchObject({ choice: "average", lines: [[1, null], [2, null]] });
+    expect(lastOnly).toMatchObject({ choice: "one_only", lines: [[2, null]], step: ["def", expect.stringContaining("Term 1")] });
+    expect(later.choice).toBeUndefined();
   }, 60_000);
 
   it("a Create that stopped halfway is finished by creating again", async () => {

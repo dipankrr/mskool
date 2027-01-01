@@ -15,6 +15,7 @@ import {
   type ApplyTemplateOutput,
   type Band,
   type DraftSubjectType,
+  type FinalBy,
   type TemplateAnswers,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
@@ -292,6 +293,17 @@ function shareOut(terms: Term[], total: number): Term[] {
   });
 }
 
+export const finalBy = (draft: TemplateDraft): FinalBy => draft.finalBy ?? "weighted";
+
+/** Weights that don't make 100 are shared out again when they start to matter. */
+export function setFinalBy(draft: TemplateDraft, by: FinalBy): TemplateDraft {
+  const next = { ...draft, finalBy: by };
+  return by === "weighted" && termProblems(next).weightOff ? evenWeights(next) : next;
+}
+
+/** The term that is the result when only the last one counts. */
+export const lastTerm = (draft: TemplateDraft): Term | undefined => [...draft.terms].sort((a, b) => a.startDate.localeCompare(b.startDate)).at(-1);
+
 /** Terms over before the school's first day: their marks are on paper, so they may be left out of the final result. */
 export const finishedTerms = (draft: TemplateDraft, firstDay: string | null): boolean[] => draft.terms.map((term) => firstDay !== null && term.endDate !== "" && term.endDate < firstDay);
 
@@ -355,6 +367,9 @@ export function toggleMustPass(draft: TemplateDraft, subject: string): TemplateD
   const { mustPass } = draft.passRule;
   return updatePassRule(draft, { mustPass: mustPass.includes(subject) ? mustPass.filter((s) => s !== subject) : [...mustPass, subject] });
 }
+
+/** Grace marks that can't be saved: none, or less in all than for one subject. */
+export const badGrace = ({ grace }: PassRule): boolean => grace !== null && !(grace.perSubject > 0 && grace.total >= grace.perSubject);
 
 /** Subjects that can decide a pass: the ones whose type counts toward the result. */
 export function countingSubjects(draft: TemplateDraft): string[] {
@@ -514,8 +529,7 @@ export function draftProblem(
     if (g) return { tab: "grading", text: D.gradingIssue[g] };
     if (!draft.grading.name.trim()) return { tab: "grading", text: D.gradingIssue.name };
   }
-  const { grace } = draft.passRule;
-  if (!skip.rule && grace && !(grace.perSubject > 0 && grace.total >= grace.perSubject)) return { tab: "grading", text: D.badGrace };
+  if (!skip.rule && badGrace(draft.passRule)) return { tab: "grading", text: D.badGrace };
   const late = draft.fees.lateFee;
   if (draft.fees.on && late && !(late.value > 0)) return { tab: "fees", text: D.fees.badLate };
   return null;
@@ -545,7 +559,7 @@ export function termProblems(draft: TemplateDraft) {
   const byStart = [...draft.terms].sort((a, b) => a.startDate.localeCompare(b.startDate));
   return {
     sum,
-    weightOff: draft.terms.length > 0 && sum !== 100,
+    weightOff: finalBy(draft) === "weighted" && draft.terms.length > 0 && sum !== 100,
     badDates: draft.terms.some((term) => !term.startDate || !term.endDate || term.endDate < term.startDate),
     overlap: byStart.some((term, i) => i > 0 && term.startDate <= byStart[i - 1]!.endDate),
     emptyName: draft.terms.some((term) => !term.name.trim()),

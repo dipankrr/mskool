@@ -44,13 +44,18 @@ export function ruleLines(rule: Omit<PassRule, "id" | "isActive">, subjectName: 
   return lines;
 }
 
+/** The grades to tick: every one on the school's scales, then any the rule keeps that no scale has now. */
+export function gradeChoices(scales: readonly { isActive: boolean; bands: readonly { gradeLabel: string }[] }[], kept: readonly string[]): string[] {
+  return [...new Set([...scales.filter((s) => s.isActive).flatMap((s) => s.bands.map((b) => b.gradeLabel)), ...kept])];
+}
+
 export type RuleForm = {
   name: string;
   subjectPassPercent: string;
   everySubject: boolean;
   minSubjects: string;
   mustPassSubjectIds: string[];
-  failingGrades: string;
+  failingGrades: string[];
   overallPercentMin: string;
   graceOn: boolean;
   gracePerSubject: string;
@@ -66,7 +71,7 @@ export function emptyRuleForm(): RuleForm {
     everySubject: true,
     minSubjects: "",
     mustPassSubjectIds: [],
-    failingGrades: "",
+    failingGrades: [],
     overallPercentMin: "",
     graceOn: false,
     gracePerSubject: "",
@@ -83,7 +88,7 @@ export function formOf(rule: PassRule): RuleForm {
     everySubject: rule.minSubjects === null,
     minSubjects: rule.minSubjects === null ? "" : String(rule.minSubjects),
     mustPassSubjectIds: [...rule.mustPassSubjectIds],
-    failingGrades: rule.failingGrades.join(", "),
+    failingGrades: [...rule.failingGrades],
     overallPercentMin: n(rule.overallPercentMin) ?? "",
     graceOn: rule.grace !== null,
     gracePerSubject: rule.grace ? (n(rule.grace.perSubject) ?? "") : "",
@@ -124,14 +129,6 @@ export function parseRuleForm(form: RuleForm):
     } else grace = { perSubject: per, total };
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors };
-  const failingGrades = [
-    ...new Set(
-      form.failingGrades
-        .split(/[,\s]+/)
-        .map((g) => g.trim().toUpperCase())
-        .filter(Boolean),
-    ),
-  ];
   return {
     ok: true,
     value: {
@@ -139,7 +136,7 @@ export function parseRuleForm(form: RuleForm):
       subjectPassPercent: pass || null,
       minSubjects,
       mustPassSubjectIds: form.mustPassSubjectIds,
-      failingGrades,
+      failingGrades: form.failingGrades,
       overallPercentMin: overall || null,
       grace,
       absentFailsPaper: form.absentFailsPaper,

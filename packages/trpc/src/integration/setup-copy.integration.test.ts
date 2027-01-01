@@ -191,6 +191,32 @@ describe("copying another branch", () => {
     expect(await staffService.listAcrossBranches(organizationId, w.b.schoolId!)).toEqual([]);
   });
 
+  it("brings over how the other branch makes its final result", async () => {
+    const made = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, w.aYear)).orderBy(terms.sequenceNumber);
+    const save = (choice: "average" | "one_only" | "add_up", ids: string[]) =>
+      resultSetupService.saveSetup(w.a, w.admin, {
+        academicYearId: w.aYear, forClassId: null, kind: "final", termId: null, examId: null, choice,
+        lines: ids.map((termId) => ({ sources: [{ termId }], best: null, partNames: null, subjectIds: null, weight: null, mustPass: false })),
+        display: "full_marks", rankBy: "percent", rankTies: "competition", showRank: true, passRuleId: null, noPassFail: false,
+        final: { whenFailed: "not_promoted", compartmentMaxSubjects: null, minAttendancePercent: null },
+      });
+    const read = async () => {
+      const { draft, left } = await setupCopyService.draftFrom(w.b, w.a.schoolId!, false);
+      return { by: draft.finalBy, weights: draft.terms.map((t) => t.weightage), lost: left.includes("How the final result is made.") };
+    };
+    const [first, last] = made.map((t) => t.id) as [string, string];
+    expect(await read()).toEqual({ by: "weighted", weights: [40, 60], lost: false });
+    await save("average", [first, last]);
+    expect(await read()).toEqual({ by: "average", weights: [50, 50], lost: false });
+    await save("one_only", [last]);
+    expect(await read()).toEqual({ by: "last", weights: [50, 50], lost: false });
+    await save("one_only", [first]);
+    expect(await read()).toEqual({ by: "weighted", weights: [100, 0], lost: false });
+    // A way the draft has no answer for is left for later, and said.
+    await save("add_up", [first, last]);
+    expect(await read()).toEqual({ by: "later", weights: [50, 50], lost: true });
+  }, 60_000);
+
   it("never reads another organisation's branch", async () => {
     const other = await organizationService.createOrganization({ name: `${RUN}-x`, legalName: "X", slug: `${RUN}-x` });
     const x = await branch(other.id, "Other trust", "OT", "2026-04-01", "2027-03-31");
