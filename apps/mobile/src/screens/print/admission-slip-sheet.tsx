@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { AdmissionSlipSummary } from "@repo/contracts";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { Notice } from "../../components/notice";
+import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
 import { usePermissions } from "../../hooks/use-permissions";
 import { rememberSlipCodes, rememberedSlipCodes, setSlipPrefs, useSlipPrefs, type SlipFees, type SlipLayout } from "../../lib/admission-slip-prefs";
@@ -59,17 +60,18 @@ export function AdmissionSlipSheet({
 
   const fees: SlipFees = canSeeFees ? prefs.fees : "none";
   const layout = prefs.layout;
+  const roll = layout === "thermal_58" || layout === "thermal_80";
   const many = studentIds.length > 1;
   const summaryFees = single?.fees ?? null;
   const firstName = single?.name.split(" ")[0] ?? "";
   const needsFull =
-    !many && layout === "two" && fees !== "none" && summaryFees !== null && !summaryFees.fitsHalf[fees];
+    !many && layout === "two" && fees !== "none" && summaryFees !== null && !summaryFees.fitsHalf[fees === "admission_only" && prefs.firstMonth ? "admission_first_month" : fees];
 
   const run = async (kind: "print" | "share") => {
     setError(null);
     setBusy(kind);
     try {
-      const doc = await document.mutateAsync({ organizationId, schoolId, studentIds, layout, fees, code, made: code === "replace" ? [] : rememberedSlipCodes() });
+      const doc = await document.mutateAsync({ organizationId, schoolId, studentIds, layout, fees, firstMonth: prefs.firstMonth, code, made: code === "replace" ? [] : rememberedSlipCodes() });
       rememberSlipCodes(doc.codes);
       setCodesOut(doc.codesOut);
       if (code === "replace") setReplace(false);
@@ -86,8 +88,11 @@ export function AdmissionSlipSheet({
   const papers: { key: SlipLayout; label: string; meta: string }[] = [
     { key: "two", label: c.two, meta: c.twoMeta },
     { key: "one", label: c.one, meta: c.oneMeta },
+    { key: "thermal_58", label: c.roll(58), meta: c.rollMeta },
+    { key: "thermal_80", label: c.roll(80), meta: c.rollMeta },
   ];
   const feeRows: { key: SlipFees; label: string; meta: string; right: [string, string] | null }[] = [
+    { key: "admission_only", label: c.admissionOnly, meta: c.admissionOnlyMeta, right: null },
     {
       key: "admission",
       label: c.admission,
@@ -160,7 +165,7 @@ export function AdmissionSlipSheet({
               style={[s.lt, on ? s.ltOn : null]}
               testID={`slip-layout-${paper.key}`}
             >
-              <PaperThumb two={paper.key === "two"} on={on} />
+              <PaperThumb kind={paper.key} on={on} />
               <View style={s.grow}>
                 <ThemedText style={[s.ltB, on ? { color: colors.accentDeep } : null]} maxFontSizeMultiplier={1.2}>
                   {paper.label}
@@ -174,14 +179,16 @@ export function AdmissionSlipSheet({
         })}
       </View>
 
+      {roll ? <Info icon="info" bold="" text={c.rollHelp} testID="slip-roll-help" /> : null}
+
       {canSeeFees ? (
         <>
           <SheetLabel text={c.fees} />
           {feeRows.map((row) => {
             const on = row.key === fees;
             return (
+              <Fragment key={row.key}>
               <Pressable
-                key={row.key}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: on }}
                 accessibilityLabel={`${row.label}, ${row.meta}`}
@@ -201,6 +208,18 @@ export function AdmissionSlipSheet({
                   </View>
                 ) : null}
               </Pressable>
+              {on && row.key === "admission_only" ? (
+                <View style={s.sub}>
+                  <SwitchRow
+                    label={c.firstMonth}
+                    help={c.firstMonthMeta}
+                    value={prefs.firstMonth}
+                    onChange={(firstMonth) => setSlipPrefs(schoolId, { firstMonth })}
+                    testID="slip-first-month"
+                  />
+                </View>
+              ) : null}
+              </Fragment>
             );
           })}
         </>
@@ -246,14 +265,14 @@ export function AdmissionSlipSheet({
       {fees !== "none" && summaryFees && !summaryFees.hasPlan ? (
         <Info icon="info" bold={c.noPlan} text={c.noPlanBody} testID="slip-no-plan" />
       ) : null}
-      {single && !single.hasPhoto ? <Info icon="camera" bold={c.noPhoto} text={c.noPhotoBody} testID="slip-no-photo" /> : null}
+      {single && !single.hasPhoto && !roll ? <Info icon="camera" bold={c.noPhoto} text={c.noPhotoBody} testID="slip-no-photo" /> : null}
       {!canSeeFees ? <Info icon="info" bold="" text={c.noFeeAccess} testID="slip-no-fees" /> : null}
 
       <View style={s.out}>
         <ThemedText style={[s.outText, s.bold]}>{c.slips(studentIds.length)}</ThemedText>
         <View style={s.sheets}>
-          <ThemedText style={s.sheetsB}>{c.sheets(sheets)}</ThemedText>
-          <ThemedText style={s.sheetsM}>{c.perSheet(layout)}</ThemedText>
+          <ThemedText style={s.sheetsB}>{roll ? c.rolls(sheets) : c.sheets(sheets)}</ThemedText>
+          <ThemedText style={s.sheetsM}>{roll ? c.rollEach : c.perSheet(layout)}</ThemedText>
         </View>
       </View>
     </Sheet>
@@ -272,11 +291,12 @@ function Info({ icon, bold, text, testID }: { icon: AppIconName; bold: string; t
   );
 }
 
-/** A small picture of the paper: two halves with a cut line, or one page. */
-function PaperThumb({ two, on }: { two: boolean; on: boolean }) {
+/** A small picture of the paper: two halves with a cut line, one page, or a narrow strip. */
+function PaperThumb({ kind, on }: { kind: SlipLayout; on: boolean }) {
+  const two = kind === "two";
   const fee = <View style={[s.fb, on ? s.fbOn : null]} />;
   return (
-    <View style={s.thumb}>
+    <View style={[s.thumb, kind === "thermal_58" ? s.thumb58 : kind === "thermal_80" ? s.thumb80 : null]}>
       <View style={s.ln} />
       <View style={[s.ln, s.lnShort]} />
       {fee}
@@ -300,13 +320,16 @@ function PaperThumb({ two, on }: { two: boolean; on: boolean }) {
 
 const s = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
+  sub: { paddingHorizontal: spacing.md },
   bold: { fontFamily: fontFamily.semibold },
-  lay: { flexDirection: "row", gap: spacing.sm },
-  lt: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.canvas },
+  lay: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  lt: { flexGrow: 1, flexBasis: "46%", flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.canvas },
   ltOn: { backgroundColor: colors.accentTint, borderWidth: 1.5, borderColor: colors.accent },
   ltB: { fontFamily: fontFamily.semibold, fontSize: fontSize.small, color: ink },
   ltM: { fontFamily: fontFamily.regular, fontSize: fontSize.fine, color: colors.muted, marginTop: 1 },
   thumb: { width: 30, height: 40, borderRadius: 4, backgroundColor: colors.surface, borderWidth: 1, borderColor: "rgba(16, 24, 40, 0.16)", padding: 3, gap: 2 },
+  thumb58: { width: 16, marginHorizontal: 7 },
+  thumb80: { width: 21, marginHorizontal: 4.5 },
   ln: { height: 3, borderRadius: 2, backgroundColor: "#CBD2DC" },
   lnShort: { width: "60%" },
   fb: { height: 6, borderRadius: 1, backgroundColor: "#CBD2DC" },

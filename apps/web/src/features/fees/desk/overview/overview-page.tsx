@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, ListChecksIcon, PlusIcon, PrinterIcon, SettingsIcon } from "lucide-react";
+import type { ThermalPaper } from "@repo/contracts";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import Link from "@/components/link";
@@ -78,14 +79,14 @@ export function OverviewPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [router]);
 
-  const print = async (which: "defaulters" | "dayBook" | "cheques") => {
+  const print = async (which: "defaulters" | "dayBook" | "cheques", paper?: ThermalPaper) => {
     setPrinting(which);
     try {
       const doc =
         which === "defaulters"
           ? await utils.fees.document.defaulters.fetch({ ...scopeArgs(), data: { academicYearId: yearId } })
           : which === "dayBook"
-            ? await utils.fees.document.dayBook.fetch({ ...scopeArgs(), data: { academicYearId: yearId, date: today } })
+            ? await utils.fees.document.dayBook.fetch({ ...scopeArgs(), data: { academicYearId: yearId, date: today, paper } })
             : await utils.fees.document.chequeList.fetch({ ...scopeArgs(), academicYearId: yearId });
       printHtml(doc.html, () => toast.error(feesCopy.common.popupBlocked));
     } catch (error) {
@@ -118,6 +119,11 @@ export function OverviewPage() {
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={() => void print("defaulters")}>{t.lists.defaulters}</DropdownMenuItem>
               <DropdownMenuItem onClick={() => void print("dayBook")}>{t.lists.dayBook}</DropdownMenuItem>
+              {(["thermal_58", "thermal_80"] as const).map((paper) => (
+                <DropdownMenuItem key={paper} onClick={() => void print("dayBook", paper)}>
+                  {t.lists.dayRoll(paper === "thermal_58" ? 58 : 80)}
+                </DropdownMenuItem>
+              ))}
               <DropdownMenuItem onClick={() => void print("cheques")}>{t.lists.cheques}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

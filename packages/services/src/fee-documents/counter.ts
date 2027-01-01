@@ -1,4 +1,4 @@
-import type { FeeDocument } from "@repo/contracts";
+import type { FeeDocument, ThermalPaper } from "@repo/contracts";
 import { fromCents, toCents } from "../fees-maths";
 import {
   A4,
@@ -13,6 +13,7 @@ import {
   titleOf,
   type PrintIdentity,
 } from "./html";
+import { textHeight, thermalCss, thermalWidth } from "./thermal";
 
 const CSS = `
 thead{display:table-header-group}
@@ -135,6 +136,59 @@ ${footerBlock(identity)}
     html: pageShell({ title, size: A4, identity, css: CSS, body }),
     fileName: fileNameOf("Day-book", input.date),
     ...A4,
+  };
+}
+
+/**
+ * The day's totals on a receipt roll, to tally the cash drawer: the same sums as
+ * the day book, without the list of payments, which A4 prints.
+ */
+export function renderDaySummary(
+  identity: PrintIdentity,
+  input: { date: string; payments: DayBookPayment[]; refunds: DayBookRefund[] },
+  paper: ThermalPaper,
+): FeeDocument {
+  const title = `${titleOf(identity, "dayBook")} summary`;
+  const totals = dayBookTotals(input.payments, input.refunds);
+  const arrived = input.payments.filter((row) => counted(row.status)).length;
+  const failed = input.payments.length - arrived;
+  const rows = [
+    ...totals.byMode.map((mode) => ({ label: mode.label, amount: mode.amount, css: "" })),
+    { label: "Total received", amount: totals.received, css: "total" },
+    ...(toCents(totals.waiting) > 0n ? [{ label: "Of which waiting to clear", amount: totals.waiting, css: "" }] : []),
+    ...(toCents(totals.refunded) > 0n ? [{ label: "Refunded today", amount: totals.refunded, css: "" }] : []),
+    { label: "Cash in hand from today", amount: totals.cashInHand, css: "total" },
+  ];
+  const facts = [
+    `Payments: ${arrived}`,
+    input.refunds.length > 0 ? `Refunds: ${input.refunds.length}` : "",
+    failed > 0 ? `Bounced or cancelled, not counted: ${failed}` : "",
+  ].filter(Boolean);
+  const body = `<div class="sheet">
+<header class="school"><div class="school-text"><div class="school-name">${esc(identity.schoolName)}</div></div></header>
+<div class="doc-title">${esc(title)}<br/>${longDate(input.date)}</div>
+<div class="facts">${facts.map((fact) => `<div>${esc(fact)}</div>`).join("")}</div>
+<table><tbody>${rows
+    .map((row) => `<tr class="${row.css}"><td>${esc(row.label)}</td><td class="num">${rupees(row.amount)}</td></tr>`)
+    .join("")}</tbody></table>
+${signatureBlock("Checked by")}
+</div>`;
+  const size = {
+    width: thermalWidth(paper),
+    height: Math.ceil(
+      84 +
+        textHeight(paper, [
+          { text: identity.schoolName, size: 10 },
+          { text: title, size: 8.5 },
+          ...facts.map((text) => ({ text, size: 8 })),
+          ...rows.map((row) => ({ text: row.label, size: 7.5, share: 0.6, gap: 5 })),
+        ]),
+    ),
+  };
+  return {
+    html: pageShell({ title, size, identity, css: thermalCss(paper), body }),
+    fileName: fileNameOf("Day-summary", input.date),
+    ...size,
   };
 }
 

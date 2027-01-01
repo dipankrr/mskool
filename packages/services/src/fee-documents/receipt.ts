@@ -1,4 +1,4 @@
-import type { FeeDocument, FeeReceiptLayout } from "@repo/contracts";
+import type { FeeDocument, FeeReceiptLayout, ThermalPaper } from "@repo/contracts";
 import { toCents } from "../fees-maths";
 import { amountInWords } from "./amount-words";
 import {
@@ -14,6 +14,20 @@ import {
   titleOf,
   type PrintIdentity,
 } from "./html";
+import { isThermal, textHeight, thermalCss, thermalWidth } from "./thermal";
+
+/** A once-only fee's parts on a receipt (ADR-133). They add up to `fee`, its price before any discount. */
+export type ReceiptBreakup = {
+  parts: { name: string; amount: string }[];
+  fee: string;
+  discount: string;
+  /** Paid on this fee by earlier receipts. */
+  before: string;
+  /** Left after this receipt; null when it can't be said, as after a refund. */
+  balance: string | null;
+};
+
+export type ReceiptLine = { label: string; amount: string; breakup?: ReceiptBreakup | null };
 
 export type ReceiptData = {
   receiptNumber: string;
@@ -21,7 +35,7 @@ export type ReceiptData = {
   studentName: string;
   admissionNumber: string;
   classLine: string | null;
-  lines: { label: string; amount: string }[];
+  lines: ReceiptLine[];
   amount: string;
   lateFee: string;
   discount: string;
@@ -38,8 +52,6 @@ export type ReceiptData = {
 /** More lines than this won't fit half a sheet, so the receipt takes a full page. */
 export const HALF_PAGE_MAX_LINES = 9;
 
-const THERMAL_WIDTH = { thermal_58: 164, thermal_80: 227 } as const;
-
 const STAMP: Record<string, string> = {
   cancelled: "CANCELLED",
   bounced: "BOUNCED",
@@ -52,7 +64,62 @@ function moneyRow(label: string, amount: string, extraClass = ""): string {
   return `<tr class="${extraClass}"><td>${esc(label)}</td><td class="num">${rupees(amount)}</td></tr>`;
 }
 
-function receiptBody(identity: PrintIdentity, data: ReceiptData, copyLabel: string | null): string {
+/** Nothing off and nothing left: the parts themselves are what was paid. */
+const paidWhole = (line: ReceiptLine) => Boolean(line.breakup) && toCents(line.amount) === toCents(line.breakup!.fee);
+
+/** "Full fee ₹5,000 · paid before ₹2,000 · balance ₹1,000". */
+function breakupNote(line: ReceiptLine): string {
+  const b = line.breakup;
+  if (!b || paidWhole(line)) return "";
+  return [
+    `Full fee ${rupees(b.fee)}`,
+    positive(b.discount) ? `discount ${rupees(b.discount)}` : null,
+    positive(b.before) ? `paid before ${rupees(b.before)}` : null,
+    b.balance === null ? null : `balance ${rupees(b.balance)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * One fee's rows. Paid whole, its parts are rows of their own. Paid in part, or
+ * too long for the paper (`packed`), they go small under the fee, whose row
+ * holds the money of this receipt, so the column always adds up.
+ */
+function lineRows(line: ReceiptLine, packed: boolean): string {
+  const b = line.breakup;
+  if (!b) return moneyRow(line.label, line.amount);
+  if (paidWhole(line) && !packed) {
+    return `<tr class="has"><td colspan="2"><b>${esc(line.label)}</b></td></tr>${b.parts
+      .map((part) => moneyRow(part.name, part.amount, "part"))
+      .join("")}`;
+  }
+  const note = breakupNote(line);
+  return `${moneyRow(line.label, line.amount, "has")}<tr><td colspan="2" class="bk"><div class="grid">${b.parts
+    .map((part) => `<div><span>${esc(part.name)}</span><span>${rupees(part.amount)}</span></div>`)
+    .join("")}</div>${note ? `<div>${esc(note)}</div>` : ""}</td></tr>`;
+}
+
+const PART_COLUMNS = 3;
+
+/** Rows the lines take on a page. */
+const rowCount = (lines: ReceiptLine[], packed: boolean) =>
+  lines.reduce((sum, line) => {
+    if (!line.breakup) return sum + 1;
+    const count = line.breakup.parts.length;
+    return sum + 1 + (paidWhole(line) && !packed ? count : Math.ceil(count / PART_COLUMNS) + (paidWhole(line) ? 0 : 1));
+  }, 0);
+
+const BREAKUP_CSS = `
+tr.has td{border-bottom:none}
+tr.part td:first-child{padding-left:12pt}
+td.bk{padding-top:0!important;font-size:7.5pt}
+.grid{display:grid;grid-template-columns:repeat(${PART_COLUMNS},minmax(0,1fr));gap:0 14pt}
+.grid>div{display:flex;justify-content:space-between;gap:6pt}
+.grid span:last-child{white-space:nowrap}
+`;
+
+function receiptBody(identity: PrintIdentity, data: ReceiptData, copyLabel: string | null, packed = false): string {
   const stamp = STAMP[data.status];
   const facts = [
     ["Receipt No", data.receiptNumber],
@@ -65,7 +132,7 @@ function receiptBody(identity: PrintIdentity, data: ReceiptData, copyLabel: stri
     .map(([label, value]) => `<div>${esc(label)}: <b>${esc(value)}</b></div>`)
     .join("");
   const rows = [
-    ...data.lines.map((line) => moneyRow(line.label, line.amount)),
+    ...data.lines.map((line) => lineRows(line, packed)),
     positive(data.lateFee) ? moneyRow("Late fee", data.lateFee) : "",
     moneyRow("Total", data.total, "total"),
   ].join("");
@@ -99,42 +166,49 @@ ${signatureBlock(identity.signatureLabel)}
 ${footerBlock(identity)}`;
 }
 
-/**
- * Roughly how tall a thermal receipt is, since that paper has no fixed length and
- * the phone needs a page height. Measured against rendered PDFs; a little slack
- * only feeds a little more paper.
- */
-function thermalHeight(identity: PrintIdentity, data: ReceiptData, width: number): number {
-  const perLine = width < 200 ? 17 : 15;
-  const lineCount =
-    data.lines.length * 1.4 +
-    identity.headerLines.length +
-    identity.subLines.length +
-    identity.footerLines.length +
-    (data.reference ? 1 : 0) +
-    (data.bankName ? 1 : 0) +
-    (data.remarks ? 2 : 0) +
-    (positive(data.discount) ? 1 : 0) +
-    (positive(data.lateFee) ? 1 : 0) +
-    (positive(data.refunded) ? 1 : 0);
-  return Math.ceil(200 + (identity.logoDataUri ? 40 : 0) + lineCount * perLine);
+function thermalHeight(identity: PrintIdentity, data: ReceiptData, paper: ThermalPaper): number {
+  const small = (text: string) => ({ text, size: 7, gap: 3 });
+  const row = (text: string) => ({ text, size: 7.5, share: 0.6, gap: 5 });
+  return Math.ceil(
+    112 +
+      (identity.logoDataUri ? 36 : 0) +
+      (STAMP[data.status] ? 28 : 0) +
+      textHeight(paper, [
+        { text: identity.schoolName, size: 10 },
+        ...[...identity.headerLines, identity.addressLine, identity.contactLine, identity.affiliationLine, ...identity.subLines].map(
+          (text) => ({ text, size: 7 }),
+        ),
+        { text: titleOf(identity, "receipt"), size: 8.5 },
+        ...[
+          `Receipt No: ${data.receiptNumber}`,
+          `Date: ${longDate(data.paymentDate)}`,
+          `Student: ${data.studentName}`,
+          `Admission No: ${data.admissionNumber}`,
+          data.classLine ? `Class: ${data.classLine}` : "",
+        ].map((text) => ({ text, size: 8 })),
+        ...data.lines.flatMap((line) => [
+          row(line.label),
+          ...(line.breakup?.parts ?? []).map((part) =>
+            paidWhole(line) ? row(part.name) : { text: part.name, size: 7, share: 0.65, gap: 1 },
+          ),
+          small(breakupNote(line)),
+        ]),
+        row(positive(data.lateFee) ? "Late fee" : ""),
+        small(identity.showAmountInWords ? amountInWords(data.total) : ""),
+        small(
+          [`Paid by: ${data.modeLabel}`, data.reference, data.bankName, data.chequeDate ? longDate(data.chequeDate) : null]
+            .filter(Boolean)
+            .join(" · Cheque: "),
+        ),
+        small(positive(data.discount) ? `Discount given: ${rupees(data.discount)}` : ""),
+        small(positive(data.refunded) ? `Refunded: ${rupees(data.refunded)}` : ""),
+        small(data.status === "pending" ? "Subject to the money reaching the school." : ""),
+        small(data.remarks ? `Note: ${data.remarks}` : ""),
+        { text: identity.signatureLabel, size: 7, share: 0.7 },
+        ...identity.footerLines.map((text) => ({ text, size: 6.5 })),
+      ]),
+  );
 }
-
-const THERMAL_CSS = `
-body{font-size:8pt}
-.sheet{padding:6pt 7pt}
-.school{flex-direction:column;gap:3pt}
-.school-name{font-size:10pt}
-.school-extra,.school-line{font-size:7pt}
-.logo{width:30pt;height:30pt}
-.doc-title{margin:4pt 0;padding:2pt 0;font-size:8.5pt}
-.facts{display:block;margin-bottom:3pt}
-th,td{padding:2pt 1pt;font-size:7.5pt}
-.words,.meta,.note{font-size:7pt;margin-top:3pt}
-.sign{width:70%;margin-top:18pt;font-size:7pt}
-.foot{font-size:6.5pt;margin-top:5pt}
-.stamp{font-size:14pt;border-width:1.5pt;padding:2pt 6pt;top:30%}
-`;
 
 // A hair under a full page, so rounding never spills a blank second sheet.
 const HALF_CSS = `
@@ -159,21 +233,21 @@ export function renderReceipt(
   const halfRequested =
     requested === "a4_half_two" || requested === "a4_half_top" || requested === "a4_half_bottom";
   // A long receipt moves to a full page rather than being cut off.
+  const packed = halfRequested && rowCount(data.lines, false) > HALF_PAGE_MAX_LINES;
   const layout: FeeReceiptLayout =
-    halfRequested && data.lines.length > HALF_PAGE_MAX_LINES ? "a4_full" : requested;
+    packed && rowCount(data.lines, true) > HALF_PAGE_MAX_LINES ? "a4_full" : requested;
 
   const fileName = fileNameOf("Receipt", data.receiptNumber);
   const title = titleOf(identity, "receipt");
 
-  if (layout === "thermal_58" || layout === "thermal_80") {
-    const width = THERMAL_WIDTH[layout];
-    const size = { width, height: thermalHeight(identity, data, width) };
+  if (isThermal(layout)) {
+    const size = { width: thermalWidth(layout), height: thermalHeight(identity, data, layout) };
     return {
       html: pageShell({
         title,
         size,
         identity,
-        css: THERMAL_CSS,
+        css: `${BREAKUP_CSS}${thermalCss(layout)}.grid{grid-template-columns:1fr}td.bk{font-size:7pt}tr.part td:first-child{padding-left:6pt}`,
         body: `<div class="sheet">${receiptBody(identity, data, null)}</div>`,
       }),
       fileName,
@@ -183,15 +257,15 @@ export function renderReceipt(
 
   const halves =
     layout === "a4_half_two"
-      ? `<div class="half">${receiptBody(identity, data, "Parent copy")}</div><div class="half">${receiptBody(identity, data, "Office copy")}</div>`
+      ? `<div class="half">${receiptBody(identity, data, "Parent copy", packed)}</div><div class="half">${receiptBody(identity, data, "Office copy", packed)}</div>`
       : layout === "a4_half_top"
-        ? `<div class="half">${receiptBody(identity, data, null)}</div>`
+        ? `<div class="half">${receiptBody(identity, data, null, packed)}</div>`
         : layout === "a4_half_bottom"
-          ? `<div class="spacer"></div><div class="half">${receiptBody(identity, data, null)}</div>`
+          ? `<div class="spacer"></div><div class="half">${receiptBody(identity, data, null, packed)}</div>`
           : `<div class="sheet">${receiptBody(identity, data, null)}</div>`;
 
   return {
-    html: pageShell({ title, size: A4, identity, css: HALF_CSS, body: `<div class="a4">${halves}</div>` }),
+    html: pageShell({ title, size: A4, identity, css: BREAKUP_CSS + HALF_CSS, body: `<div class="a4">${halves}</div>` }),
     fileName,
     ...A4,
   };

@@ -3,6 +3,7 @@ import { todayInIst } from "./enrollment-status";
 import {
   renderChequeList,
   renderDayBook,
+  renderDaySummary,
   type ChequeRow,
   type DayBookPayment,
 } from "./fee-documents/counter";
@@ -15,7 +16,7 @@ import {
   upiLink,
   type OwingStudent,
 } from "./fee-documents/notices";
-import { renderReceipt, type ReceiptData } from "./fee-documents/receipt";
+import { renderReceipt, type ReceiptBreakup, type ReceiptData } from "./fee-documents/receipt";
 import {
   renderNoDues,
   renderStatement,
@@ -26,6 +27,7 @@ import { feesDashboardService } from "./fees-dashboard.service";
 import { feesReportService } from "./fees-report.service";
 import { feesService } from "./fees.service";
 import { feesCollectionService } from "./fees-collection.service";
+import { loadBreakups } from "./fee-breakup";
 import { fromCents, toCents } from "./fees-maths";
 import { refuse } from "./service-error";
 import { storageService } from "./storage.service";
@@ -53,6 +55,7 @@ import {
   feeHeads,
   feeInstallments,
   feePayments,
+  paymentAllocations,
   feePrintSettings,
   feeRefunds,
   financialTransactions,
@@ -62,7 +65,7 @@ import {
   studentEnrollments,
   students,
 } from "@repo/db/schema";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 /**
  * PRINTED FEE DOCUMENTS. Each method reads through the same scoped reads the
@@ -287,6 +290,69 @@ export class FeeDocumentsService {
     return { ...identity, headerLines: [], subLines: [], footerLines: [], titles: {} };
   }
 
+  /**
+   * The breakup of each once-only fee on a receipt (ADR-133), as it was when the
+   * money came, with what earlier receipts paid on that fee.
+   */
+  private async receiptBreakups(
+    payment: { id: string; organizationId: string; createdAt: Date },
+    allocations: { installmentId: string; periodKey: string; amountAllocated: string }[],
+  ): Promise<Map<string, ReceiptBreakup>> {
+    const ids = allocations.filter((row) => row.periodKey === "once").map((row) => row.installmentId);
+    if (ids.length === 0) return new Map();
+    const [dues, paid] = await Promise.all([
+      db
+        .select({
+          id: feeInstallments.id,
+          assignmentId: feeInstallments.studentFeeAssignmentId,
+          feeHeadId: feeInstallments.feeHeadId,
+          amount: feeInstallments.amount,
+          netAmount: feeInstallments.netAmount,
+          paidAmount: feeInstallments.paidAmount,
+        })
+        .from(feeInstallments)
+        .where(and(inArray(feeInstallments.id, ids), eq(feeInstallments.organizationId, payment.organizationId))),
+      db
+        .select({
+          dueId: paymentAllocations.installmentId,
+          paymentId: paymentAllocations.paymentId,
+          amount: paymentAllocations.amountAllocated,
+          at: feePayments.createdAt,
+        })
+        .from(paymentAllocations)
+        .innerJoin(feePayments, eq(feePayments.id, paymentAllocations.paymentId))
+        .where(
+          and(
+            inArray(paymentAllocations.installmentId, ids),
+            eq(paymentAllocations.organizationId, payment.organizationId),
+            notInArray(feePayments.paymentStatus, ["reversed", "cancelled", "bounced"]),
+          ),
+        ),
+    ]);
+    const lookup = await loadBreakups(db, payment.organizationId, dues.map((due) => due.assignmentId));
+    const sum = (amounts: string[]) => amounts.reduce((total, amount) => total + toCents(amount), 0n);
+    const out = new Map<string, ReceiptBreakup>();
+    for (const due of dues) {
+      const price = toCents(due.amount);
+      const parts = lookup.parts({ assignmentId: due.assignmentId, feeHeadId: due.feeHeadId, amount: price, at: payment.createdAt });
+      const here = allocations.find((row) => row.installmentId === due.id);
+      if (!parts || !here) continue;
+      const mine = paid.filter((row) => row.dueId === due.id);
+      const before = sum(mine.filter((row) => row.paymentId !== payment.id && row.at < payment.createdAt).map((row) => row.amount));
+      const left = toCents(due.netAmount) - before - toCents(here.amountAllocated);
+      // Refunded since, or this receipt is cancelled: the payments no longer say what is left.
+      const sure = sum(mine.map((row) => row.amount)) === toCents(due.paidAmount) && mine.some((row) => row.paymentId === payment.id) && left >= 0n;
+      out.set(due.id, {
+        parts,
+        fee: due.amount,
+        discount: fromCents(price - toCents(due.netAmount)),
+        before: fromCents(before),
+        balance: sure ? fromCents(left) : null,
+      });
+    }
+    return out;
+  }
+
   /** A receipt prints what was recorded on the payment, never a recalculation. */
   async receipt(
     scope: DataScope,
@@ -332,6 +398,7 @@ export class FeeDocumentsService {
 
     const settings = await this.getPrintSettings(scope);
     const identity = await this.identity(scope, settings);
+    const breakups = await this.receiptBreakups(payment, allocations);
 
     const data: ReceiptData = {
       receiptNumber: payment.receiptNumber,
@@ -348,7 +415,11 @@ export class FeeDocumentsService {
           label: row.description?.trim() || `Carried forward from ${row.originAcademicYearName}`,
           amount: row.amountAllocated,
         })),
-        ...allocations.map((row) => ({ label: dueLabel(row), amount: row.amountAllocated })),
+        ...allocations.map((row) => ({
+          label: dueLabel(row),
+          amount: row.amountAllocated,
+          breakup: breakups.get(row.installmentId) ?? null,
+        })),
       ],
       amount: payment.amount,
       lateFee: payment.lateFeeAmount,
@@ -480,6 +551,7 @@ export class FeeDocumentsService {
     return renderNotices(identity, {
       rows: owing.rows,
       perPage: input.perPage,
+      paper: input.paper,
       today: todayInIst(),
       scopeLabel: this.scopeLabel(owing.rows, input),
       qr: { kind, schoolName: payee, imageDataUri },
@@ -566,7 +638,7 @@ export class FeeDocumentsService {
         total: row.totalAmount ?? row.amount,
         status: row.paymentStatus,
       }));
-    return renderDayBook(identity, {
+    const day = {
       date: input.date,
       payments: rows,
       refunds: [
@@ -583,7 +655,8 @@ export class FeeDocumentsService {
           reason: `Reversed: ${row.description ?? ""}`,
         })),
       ],
-    });
+    };
+    return input.paper ? renderDaySummary(identity, day, input.paper) : renderDayBook(identity, day);
   }
 
   /** Payments as the screen lists them, with their total. */

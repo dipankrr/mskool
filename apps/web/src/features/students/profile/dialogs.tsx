@@ -1,11 +1,11 @@
 "use client";
 
-import type { FamilyCodeIssued, UpdateStudentInput } from "@repo/contracts";
+import type { FamilyCodeIssued, ThermalPaper, UpdateStudentInput } from "@repo/contracts";
 import { parentMessages } from "@repo/contracts/parent-messages";
 import { whatsappLink } from "@repo/contracts/whatsapp";
 
 import { WhatsAppIcon, useParentMessages } from "@/components/whatsapp";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, PrinterIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -20,7 +20,7 @@ import { useAskFirst, useBeforeEdit } from "@/features/fees/desk/corrections/ask
 import { correctionsCopy } from "@/features/fees/desk/corrections/copy";
 import { PlaceFeeStep, usePlaceFees } from "@/features/fees/desk/corrections/place-fee-step";
 import { useRefreshFees } from "@/features/fees/desk/corrections/refresh";
-import { rupees } from "@/features/fees/desk/format";
+import { printHtml, rupees } from "@/features/fees/desk/format";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { intlLocale } from "@/lib/i18n";
@@ -740,6 +740,7 @@ export function FamilyCodeDialog({
   const { scopeArgs } = useActiveContext();
   const refresh = useRefresh();
   const issue = trpc.portalAccess.issueCode.useMutation();
+  const strip = trpc.portalAccess.printCodeStrip.useMutation();
   const asked = useRef(false);
   const [copied, setCopied] = useState(false);
   // Local state: React's dev double-mount drops a mutation observer's result,
@@ -782,6 +783,15 @@ export function FamilyCodeDialog({
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+  const print = async (paper: ThermalPaper) => {
+    if (!data) return;
+    try {
+      const doc = await strip.mutateAsync({ ...scopeArgs(), studentId, guardianId, code: data.code, paper });
+      printHtml(doc.html, () => toast.error(c.actions.popupBlocked));
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
 
   return (
     <DeskDialog
@@ -811,7 +821,7 @@ export function FamilyCodeDialog({
             {message}
           </p>
           {!data.whatsapp ? <p className="text-[13px] text-muted-foreground">{c.family.code.noWhatsapp}</p> : null}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" className={btn.secSm} onClick={() => void copy()}>
               {copied ? <CheckIcon /> : <CopyIcon />}
               {copied ? c.family.code.copied : c.family.code.copy}
@@ -822,6 +832,12 @@ export function FamilyCodeDialog({
                 {c.family.code.whatsapp}
               </a>
             ) : null}
+            {(["thermal_58", "thermal_80"] as const).map((paper) => (
+              <button key={paper} type="button" className={btn.secSm} disabled={strip.isPending} onClick={() => void print(paper)}>
+                <PrinterIcon aria-hidden />
+                {c.family.code.printRoll(paper === "thermal_58" ? 58 : 80)}
+              </button>
+            ))}
           </div>
         </>
       ) : null}

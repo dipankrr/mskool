@@ -27,6 +27,7 @@ export const booksCopyBn: Translation<BooksCopyEn> = {
     collect: "ফি জমা নিন",
     printMenu: "প্রিন্ট",
     dayBook: (date) => `${date}-এর ডে বুক`,
+    dayRoll: (mm) => `শুধু দিনের মোট, ${mm}mm রোল`,
     cheques: "ক্লিয়ারের অপেক্ষায় থাকা চেক",
     stats: {
       taken: "জমা",

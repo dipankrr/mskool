@@ -278,7 +278,7 @@ export const starterFees = (): TemplateDraft["fees"] => ({
   lateFee: null,
   types: [
     { name: "Tuition Fee", category: "regular", frequency: "monthly", whoPays: "everyone" },
-    { name: "Admission Fee", category: "one_time", frequency: "once", whoPays: "new_students" },
+    { name: "Admission Fee", category: "one_time", frequency: "once", whoPays: "new_students", partOfAdmission: true },
   ],
   plans: [],
 });
@@ -472,6 +472,8 @@ export const templateDraftSchema = z.object({
           shortCode: z.string().max(20).nullish(),
           description: z.string().max(255).nullish(),
           taxPercentage: z.number().min(0).max(100).nullish(),
+          /** Prints with the admission fees on the admission slip (ADR-133). */
+          partOfAdmission: z.boolean().optional(),
           /** What a new amount of this type gets; a class's own line can differ. */
           frequency: z.enum(FEE_FREQUENCIES),
           whoPays: z.enum(["everyone", "new_students"]),
@@ -500,6 +502,8 @@ export const templateDraftSchema = z.object({
                 periods: z.array(money.nullable()).max(36).nullable(),
                 /** Due dates somebody set by hand, period by period; null where the usual one holds. */
                 dueDates: z.array(isoDate.nullable()).max(36).nullish(),
+                /** A once-only fee's printed parts. Only kept while they add up to `amount`. */
+                breakup: z.array(z.object({ name: z.string().trim().min(1).max(60), amount: money })).max(30).optional(),
                 /** Prices of months switched off in the draft, by place, so switching one back on restores it. */
                 off: z.record(z.string(), money.nullable()).optional(),
               }),

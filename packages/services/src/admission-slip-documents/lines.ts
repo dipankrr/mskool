@@ -31,7 +31,21 @@ export type SlipFeeItem = {
   waived: boolean;
   /** Brought forward from an earlier session. */
   previous: boolean;
+  /** Charged once in the session, by the plan. */
+  once?: boolean;
+  /** Only new students pay it. */
+  newOnly?: boolean;
+  /** The school marked its fee type "Part of admission fees". */
+  admission?: boolean;
+  /** One of the plan's monthly, quarterly or term fees, or a service; not a one-off charge. */
+  repeats?: boolean;
+  /** What it is made of (ADR-133). Adds up to the price before any discount. */
+  parts?: SlipPart[] | null;
+  /** Taken off the price already: `amount` is what is left. */
+  discount?: bigint;
 };
+
+export type SlipPart = { name: string; amount: bigint };
 
 export type SlipLine = {
   label: string;
@@ -44,6 +58,8 @@ export type SlipLine = {
   paid: bigint;
   balance: bigint;
   waived: boolean;
+  /** "Registration 500 · Library 1,000", under the fee; null without a breakup. */
+  parts: string | null;
 };
 
 export type SlipFeeMode = "admission" | "instalments";
@@ -61,8 +77,22 @@ export function periodOf(description: string | null, headName: string): string |
   return tail;
 }
 
+function partsText(item: SlipFeeItem): string | null {
+  if (!item.parts?.length) return null;
+  const off = item.discount ? [`Discount -${plainAmount(item.discount)}`] : [];
+  return [...item.parts.map((part) => `${part.name} ${plainAmount(part.amount)}`), ...off].join(" · ");
+}
+
+/** Letters of a breakup that surely fit one row of the table; its text shrinks with the table's. */
+const PARTS_PER_ROW = 95;
+
+/** Rows a line takes, its breakup counted. */
+const rowsOf = (line: SlipLine) => 1 + (line.parts ? Math.ceil(line.parts.length / PARTS_PER_ROW) : 0);
+const rowsIn = (lines: readonly SlipLine[]) => lines.reduce((sum, line) => sum + rowsOf(line), 0);
+
 function single(item: SlipFeeItem): SlipLine {
   return {
+    parts: partsText(item),
     label: item.previous ? item.headName : item.period ? `${item.headName}, ${item.period}` : item.headName,
     note: item.previous ? null : item.period ? null : "one time",
     dueDate: item.dueDate,
@@ -99,6 +129,7 @@ function grouped(items: SlipFeeItem[]): SlipLine {
       : `${items.length} more`;
   const same = items.every((item) => item.amount === first.amount);
   return {
+    parts: null,
     label: `${first.headName}, ${span}`,
     note: same ? `${items.length} × ${plainAmount(first.amount)}` : `${items.length} instalments`,
     dueDate: first.dueDate,
@@ -197,6 +228,95 @@ export function fontFor(count: number, room: Record<FontStep, number>): FontStep
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Admission fees only (ADR-133)
+// ---------------------------------------------------------------------------
+
+/**
+ * The fees a family pays for joining, all charged once: the ones the school
+ * marked, and any for new students only. With none marked it goes by what each
+ * fee looks like: has a breakup, is paid, or is due by now. Someone admitted
+ * before the session starts has nothing due yet, so the first one-time fees
+ * count as due.
+ */
+export function admissionItems(items: readonly SlipFeeItem[], today: string): SlipFeeItem[] {
+  const once = items.filter((item) => item.once && !item.previous);
+  const first = once.reduce((min, item) => (item.dueDate && (!min || item.dueDate < min) ? item.dueDate : min), "");
+  const by = first > today ? first : today;
+  const marked = once.some((item) => item.admission);
+  return once
+    .filter((item) => (marked ? item.admission || item.newOnly : item.newOnly || item.parts?.length || item.paid > 0n || (item.dueDate !== null && item.dueDate <= by)))
+    .sort((a, b) => Number(Boolean(a.newOnly)) - Number(Boolean(b.newOnly)) || byDue(a, b));
+}
+
+/** The month a repeating fee belongs to: its own, or the one it falls due in. */
+const monthOf = (item: SlipFeeItem): string =>
+  item.periodYear && item.periodMonth
+    ? `${item.periodYear}-${String(item.periodMonth).padStart(2, "0")}`
+    : (item.dueDate ?? "9999-12").slice(0, 7);
+
+/** The first month this student is billed for: tuition, lab, bus, and a quarter or term that starts in it. */
+export function firstMonthItems(items: readonly SlipFeeItem[]): SlipFeeItem[] {
+  const repeating = items.filter((item) => item.repeats && !item.previous && item.amount > 0n);
+  const first = repeating.map(monthOf).sort()[0];
+  return repeating.filter((item) => monthOf(item) === first).sort(byDue);
+}
+
+/** What a slip of admission fees alone must say, or a parent takes it for the whole year. */
+export const OTHER_FEES_NOTE = "Monthly and other fees are not shown here.";
+export const LATER_FEES_NOTE = "Later fees are not shown here.";
+
+/** One row of the admission fees table. A heading has no amount. */
+export type AdmissionRow = { label: string; amount: bigint | null };
+
+export type AdmissionTable = {
+  /** The one fee that has a breakup names the table. */
+  title: string;
+  rows: AdmissionRow[];
+  total: bigint;
+  paid: bigint;
+  balance: bigint;
+  /** Said under the table when it leaves out fees of the session. */
+  note: string | null;
+};
+
+/** The parts as rows, then fees without a breakup, then what was taken off. The rows always add up to the total. */
+export function admissionTable(items: readonly SlipFeeItem[], today: string, firstMonth = false): AdmissionTable {
+  const joining = admissionItems(items, today);
+  const month = firstMonth ? firstMonthItems(items) : [];
+  const mine = [...joining, ...month];
+  const split = mine.filter((item) => item.parts?.length);
+  const rows: AdmissionRow[] = [];
+  for (const item of [...split, ...mine.filter((one) => !one.parts?.length)]) {
+    if (item.parts?.length) {
+      if (split.length > 1) rows.push({ label: item.headName, amount: null });
+      rows.push(...item.parts.map((part) => ({ label: part.name, amount: part.amount })));
+      if (item.discount) rows.push({ label: "Discount", amount: -item.discount });
+    } else rows.push({ label: item.period ? `${item.headName}, ${item.period}` : item.headName, amount: item.amount });
+    const off = item.amount - item.paid - item.balance;
+    if (off !== 0n) rows.push({ label: split.length > 1 || mine.length > 1 ? `${item.headName} waived` : "Waived", amount: -off });
+  }
+  const paid = mine.reduce((sum, item) => sum + item.paid, 0n);
+  const balance = mine.reduce((sum, item) => sum + item.balance, 0n);
+  return {
+    title: month.length ? "Admission and first month" : split.length === 1 ? split[0]!.headName : "Admission fees",
+    rows,
+    total: paid + balance,
+    paid,
+    balance,
+    note: mine.length === items.length ? null : month.length ? LATER_FEES_NOTE : OTHER_FEES_NOTE,
+  };
+}
+
+/** Side by side when one column is too long. `room` loses a row to the small line under the table. */
+export function fitColumns(rows: number, room: Record<FontStep, number>): { columns: number; font: FontStep } | null {
+  for (const columns of [1, 2, 3]) {
+    const font = fontFor(Math.ceil(rows / columns) + 1, room);
+    if (font) return { columns, font };
+  }
+  return null;
+}
+
 export type SlipFit =
   | { paper: "half"; lines: SlipLine[]; font: FontStep }
   | { paper: "full"; pages: SlipLine[][]; font: FontStep };
@@ -214,26 +334,28 @@ export function fitSlip(
 
   if (layout === "two") {
     const own = slipLines(items, mode, today);
-    const ownFont = fontFor(own.length, CAPACITY.half);
+    const ownFont = fontFor(rowsIn(own), CAPACITY.half);
     if (ownFont) return { paper: "half", lines: own, font: ownFont };
     if (mode === "instalments") {
       const groupedLines = slipLines(items, "admission", today);
-      const groupedFont = fontFor(groupedLines.length, CAPACITY.half);
+      const groupedFont = fontFor(rowsIn(groupedLines), CAPACITY.half);
       if (groupedFont) return { paper: "half", lines: groupedLines, font: groupedFont };
     }
   }
 
   const lines = slipLines(items, mode, today);
-  const font = fontFor(lines.length, CAPACITY.full);
+  const font = fontFor(rowsIn(lines), CAPACITY.full);
   if (font) return { paper: "full", pages: [lines], font };
   const merged = mode === "instalments" ? mergeRuns(items) : lines;
-  const mergedFont = fontFor(merged.length, CAPACITY.full);
+  const mergedFont = fontFor(rowsIn(merged), CAPACITY.full);
   if (mergedFont) return { paper: "full", pages: [merged], font: mergedFont };
 
   // Over a second page (and more, for a very long plan), at the smallest size.
-  const pages: SlipLine[][] = [merged.slice(0, CAPACITY.full[8])];
-  for (let at = CAPACITY.full[8]; at < merged.length; at += CAPACITY.next[8]) {
-    pages.push(merged.slice(at, at + CAPACITY.next[8]));
+  const pages: SlipLine[][] = [[]];
+  for (const line of merged) {
+    const room = pages.length === 1 ? CAPACITY.full[8] : CAPACITY.next[8];
+    if (rowsIn(pages[pages.length - 1]!) + rowsOf(line) > room) pages.push([]);
+    pages[pages.length - 1]!.push(line);
   }
   return { paper: "full", pages, font: 8 };
 }
@@ -242,9 +364,13 @@ export function fitSlip(
 export function slipFitSummary(items: readonly SlipFeeItem[], today: string) {
   const admission = slipLines(items, "admission", today).length;
   const instalments = slipLines(items, "instalments", today).length;
+  const only = admissionTable(items, today).rows.length;
+  const withMonth = admissionTable(items, today, true).rows.length;
   return {
-    lines: { admission, instalments },
+    lines: { admission_only: only, admission, instalments },
     fitsHalf: {
+      admission_only: fitColumns(only, CAPACITY.half) !== null,
+      admission_first_month: fitColumns(withMonth, CAPACITY.half) !== null,
       admission: items.length === 0 || fitSlip(items, "admission", "two", today).paper === "half",
       instalments: items.length === 0 || fitSlip(items, "instalments", "two", today).paper === "half",
     },

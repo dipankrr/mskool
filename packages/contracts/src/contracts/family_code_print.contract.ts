@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { thermalPaperSchema } from "./fees.contract";
 
 /**
  * FAMILY CODE SLIPS (ADR-100): joining codes for a class, printed as cut-out
@@ -72,6 +73,8 @@ export const familySlipLookSchema = z.object({
   features: z.boolean(),
   /** A hand-out list to sign, after the slips. It never shows a code. */
   list: z.boolean(),
+  /** On a receipt roll, one family a strip: no colour, no list (ADR-132). */
+  paper: thermalPaperSchema.optional(),
 });
 export type FamilySlipLook = z.infer<typeof familySlipLookSchema>;
 
@@ -113,4 +116,18 @@ export type FamilyCodePrint = z.infer<typeof familyCodePrintSchema>;
 
 /** One sheet of made-up families in the chosen look: dots for the code, nothing made. */
 export const familySlipPreviewInput = z.object({ look: familySlipLookSchema });
-export const familySlipPreviewSchema = z.object({ html: z.string() });
+export const familySlipPreviewSchema = z.object({ html: z.string(), width: z.number(), height: z.number() });
+
+/**
+ * The code just made from a parent's row, on a receipt roll (ADR-132). Sent
+ * back because only its hash is kept; printing it makes and cancels nothing.
+ */
+export const familyCodeStripInput = z.object({
+  studentId: z.uuid(),
+  guardianId: z.uuid(),
+  code: z.string().regex(/^\d{6}$/),
+  paper: thermalPaperSchema,
+});
+export type FamilyCodeStripInput = z.infer<typeof familyCodeStripInput>;
+export const familyCodeStripSchema = z.object({ html: z.string(), width: z.number(), height: z.number(), fileName: z.string() });
+export type FamilyCodeStrip = z.infer<typeof familyCodeStripSchema>;

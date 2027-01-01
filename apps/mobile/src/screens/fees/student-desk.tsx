@@ -57,6 +57,7 @@ import { MonthSheet } from "./month-sheet";
 import { PayButton } from "./installment-row";
 import { PaymentRow } from "./payment-row";
 import { PrintSheet } from "./print-sheet";
+import { RollPaperPick, type RollPaper } from "./roll-paper";
 import { SectionHead } from "./status";
 
 type DeskSheet =
@@ -130,7 +131,8 @@ export function StudentFeeDeskScreen() {
 
   const [sheet, setSheet] = useState<DeskSheet | null>(null);
   const [notice, setNotice] = useState<DeskNotice | null>(null);
-  const [printing, setPrinting] = useState<"statement" | "noDues" | null>(null);
+  const [printing, setPrinting] = useState<"statement" | "noDues" | "notice" | null>(null);
+  const [noticePaper, setNoticePaper] = useState<RollPaper>("a4");
   const utils = trpc.useUtils();
 
   const summary = trpc.fees.dashboard.student.useQuery(
@@ -405,6 +407,18 @@ export function StudentFeeDeskScreen() {
       icon: "print",
       label: words.tiles.statement,
       onPress: () => setPrinting("statement"),
+    });
+    tiles.push({
+      key: "notice",
+      icon: "worksheet",
+      label: words.tiles.notice,
+      dim: held || !isPositiveMoney(totals.dueNow),
+      onPress: () =>
+        held
+          ? Alert.alert(whatsappCopy.feesNotFinal)
+          : isPositiveMoney(totals.dueNow)
+            ? setPrinting("notice")
+            : Alert.alert(feesCopy.print.noticeTitle, feesCopy.print.noticeNone),
     });
     tiles.push({
       key: "no-dues",
@@ -833,11 +847,22 @@ export function StudentFeeDeskScreen() {
       {printing ? (
         <PrintSheet
           title={
-            printing === "statement" ? feesCopy.print.statementTitle : feesCopy.print.noDuesTitle
+            printing === "notice"
+              ? feesCopy.print.noticeTitle
+              : printing === "statement"
+                ? feesCopy.print.statementTitle
+                : feesCopy.print.noDuesTitle
           }
           onClose={() => setPrinting(null)}
           load={() => {
             const input = { organizationId, schoolId, academicYearId: academicYear.id, studentId };
+            if (printing === "notice") {
+              const paper = noticePaper === "a4" ? undefined : noticePaper;
+              return utils.fees.document.notices.fetch(
+                { organizationId, schoolId, data: { academicYearId: academicYear.id, studentIds: [studentId], perPage: 1, paper } },
+                { staleTime: 0 },
+              );
+            }
             return printing === "statement"
               ? utils.fees.document.statement.fetch(input, { staleTime: 0 })
               : utils.fees.document.noDues.fetch(input, { staleTime: 0 });
@@ -847,7 +872,7 @@ export function StudentFeeDeskScreen() {
           <View style={styles.docCard}>
             <View style={[styles.tileIcon, { backgroundColor: colors.surface }]}>
               <AppIcon
-                name={printing === "statement" ? "print" : "receipt"}
+                name={printing === "statement" ? "print" : printing === "notice" ? "worksheet" : "receipt"}
                 size={20}
                 color={colors.accentDeep}
               />
@@ -855,12 +880,17 @@ export function StudentFeeDeskScreen() {
             <View style={styles.flex}>
               <ThemedText variant="bodyStrong">{title}</ThemedText>
               <ThemedText variant="meta">
-                {printing === "statement"
-                  ? feesCopy.print.statementHint
-                  : feesCopy.print.noDuesHint}
+                {printing === "notice"
+                  ? feesCopy.print.noticeHint(formatMoney(totals.dueNow))
+                  : printing === "statement"
+                    ? feesCopy.print.statementHint
+                    : feesCopy.print.noDuesHint}
               </ThemedText>
             </View>
           </View>
+          {printing === "notice" ? (
+            <RollPaperPick value={noticePaper} help={feesCopy.print.noticePaperHelp} onChange={setNoticePaper} testID="fee-desk-notice-paper" />
+          ) : null}
         </PrintSheet>
       ) : null}
       {sheet?.kind === "assign" ? (

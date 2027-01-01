@@ -1,0 +1,1 @@
+ALTER TABLE "fee_heads" ADD COLUMN "part_of_admission" boolean DEFAULT false NOT NULL;

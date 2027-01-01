@@ -87,7 +87,7 @@ export function FamilyCodesPage() {
       setMade((was) => ({ codes: out.codes, where: again && was ? was.where : where, pick: what.pick }));
       setReplaceOpen(false);
       openPrint(out.html);
-      toast.success(c.done(out.slips, out.sheets));
+      toast.success(look.paper ? c.willRoll(out.slips) : c.done(out.slips, out.sheets));
       if (out.skipped) toast.message(c.skipped(out.skipped));
     } catch (e) {
       toast.error(errorMessage(e));
@@ -96,7 +96,7 @@ export function FamilyCodesPage() {
       void utils.portalAccess.status.invalidate();
     }
   };
-  const sheets = Math.ceil(picked.length / look.perSheet) + (look.list ? Math.ceil(picked.length / 30) : 0);
+  const sheets = look.paper ? picked.length : Math.ceil(picked.length / look.perSheet) + (look.list ? Math.ceil(picked.length / 30) : 0);
 
   return (
     <div className="pb-16">
@@ -194,15 +194,24 @@ export function FamilyCodesPage() {
                 label={c.make}
                 busy={make.isPending}
                 disabled={picked.length === 0 || picked.length > LIMIT || list.isFetching}
-                summary={picked.length > LIMIT ? c.tooMany(LIMIT) : c.will(picked.length, sheets)}
+                summary={picked.length > LIMIT ? c.tooMany(LIMIT) : look.paper ? c.willRoll(picked.length) : c.will(picked.length, sheets)}
                 warn={replacing ? c.replaceWarn(replacing) : undefined}
                 onPrint={() => void run(false)}
               >
                 <p className="text-[13px] leading-snug text-muted-foreground">{c.note}</p>
-                {preview.isError ? null : <SheetPreview html={preview.data?.html} label={c.preview} />}
+                {preview.isError ? null : <SheetPreview page={preview.data} label={c.preview} />}
                 <PanelGroup label={c.language}>
                   <Chips value={look.language} onChange={(language) => setLook({ language })} options={[{ value: "en", label: "English" }, { value: "bn", label: "বাংলা" }]} />
                 </PanelGroup>
+                <PanelGroup label={printCopy.slips.paper}>
+                  <Chips
+                    value={look.paper ?? "a4"}
+                    onChange={(v) => setLook({ paper: v === "a4" ? undefined : v })}
+                    options={[{ value: "a4", label: "A4" }, { value: "thermal_58", label: c.roll(58) }, { value: "thermal_80", label: c.roll(80) }]}
+                  />
+                </PanelGroup>
+                {look.paper ? null : (
+                  <>
                 <PanelGroup label={c.perSheet}>
                   <Chips
                     value={String(look.perSheet)}
@@ -217,8 +226,10 @@ export function FamilyCodesPage() {
                     options={[{ value: "bw", label: c.bw }, { value: "colour", label: c.colour }]}
                   />
                 </PanelGroup>
+                  </>
+                )}
                 <Check on={look.features} label={c.features} meta={c.featuresMeta} onChange={(features) => setLook({ features })} />
-                <Check on={look.list} label={c.list} meta={c.listMeta} onChange={(on) => setLook({ list: on })} />
+                {look.paper ? null : <Check on={look.list} label={c.list} meta={c.listMeta} onChange={(on) => setLook({ list: on })} />}
                 {withCode ? <Check on={replaceOpen} label={c.replace(withCode)} meta={c.replaceMeta} onChange={setReplaceOpen} /> : null}
               </PrintPanel>
               {made ? (
@@ -253,21 +264,23 @@ function Check({ on, label, meta, onChange }: { on: boolean; label: string; meta
 }
 
 /** The real sheet, small, with made-up families and dots for the code. */
-function SheetPreview({ html, label }: { html: string | undefined; label: string }) {
-  const width = 210;
-  const scale = width / SHEET.width;
+function SheetPreview({ page, label }: { page: { html: string; width: number; height: number } | undefined; label: string }) {
+  // Points to the browser's pixels. A roll strip is long, so it is kept to an A4's height here.
+  const sheet = page ? { width: (page.width * 4) / 3, height: (page.height * 4) / 3 } : SHEET;
+  const width = Math.min(210, (297 * sheet.width) / sheet.height);
+  const scale = width / sheet.width;
   return (
     <div className="grid justify-items-center rounded-[10px] bg-sunk py-3">
-      <div className="overflow-hidden rounded-[3px] bg-white shadow-card" style={{ width, height: SHEET.height * scale }}>
-        {html ? (
+      <div className="overflow-hidden rounded-[3px] bg-white shadow-card" style={{ width, height: sheet.height * scale }}>
+        {page ? (
           <iframe
             title={label}
-            srcDoc={html}
+            srcDoc={page.html}
             sandbox=""
             tabIndex={-1}
             scrolling="no"
             className="pointer-events-none origin-top-left border-0"
-            style={{ width: SHEET.width, height: SHEET.height, transform: `scale(${scale})` }}
+            style={{ width: sheet.width, height: sheet.height, transform: `scale(${scale})` }}
           />
         ) : null}
       </div>

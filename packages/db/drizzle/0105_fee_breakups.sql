@@ -1,0 +1,1 @@
+ALTER TABLE "fee_structure_lines" ADD COLUMN "breakups" jsonb DEFAULT '[]'::jsonb NOT NULL;

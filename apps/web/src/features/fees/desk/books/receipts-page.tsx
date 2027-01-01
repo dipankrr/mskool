@@ -147,6 +147,14 @@ export function ReceiptsPage() {
               >
                 {t.dayBook(longDate(dayBookDate))}
               </DropdownMenuItem>
+              {(["thermal_58", "thermal_80"] as const).map((paper) => (
+                <DropdownMenuItem
+                  key={paper}
+                  onClick={() => void print("day", () => utils.fees.document.dayBook.fetch({ ...scopeArgs(), data: { academicYearId: yearId, date: dayBookDate, paper } }))}
+                >
+                  {t.dayRoll(paper === "thermal_58" ? 58 : 80)}
+                </DropdownMenuItem>
+              ))}
               <DropdownMenuItem onClick={() => void print("cheques", () => utils.fees.document.chequeList.fetch({ ...scopeArgs(), academicYearId: yearId }))}>
                 {t.cheques}
               </DropdownMenuItem>

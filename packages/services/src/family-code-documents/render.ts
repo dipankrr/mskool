@@ -1,11 +1,13 @@
 import type { FamilySlipLook } from "@repo/contracts";
 import { FAMILY_APP_HOST } from "../family-app-link";
 import { A4, esc, longDate } from "../fee-documents/html";
+import { renderThermalFamilySlips } from "./thermal";
 
 /**
  * Family code slips as finished HTML (ADR-100): cut-out slips on an A4, two
  * across, 4 to 12 a sheet, in English or Bangla, in colour or black and white.
  * Then, if asked, a hand-out list to sign, which never shows a code.
+ * A receipt roll has its own strip, in thermal.ts.
  *
  * The app's own button names stay in English on a Bangla slip, because that is
  * what the parent will see on the button.
@@ -61,7 +63,7 @@ const HUES: Record<keyof typeof ICONS, string> = { homework: "#2563A8", attendan
 
 const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 
-const WORDS = {
+export const WORDS = {
   en: {
     tag: "Family app",
     phone: "Phone",
@@ -118,7 +120,7 @@ const WORDS = {
     },
   },
 };
-type Words = (typeof WORDS)["en"];
+export type Words = (typeof WORDS)["en"];
 
 const CSS = `
 @page{size:595pt 842pt;margin:0}
@@ -175,9 +177,9 @@ ol{margin:0;padding:0 0 0 11pt;font-size:calc(8pt*var(--k));line-height:1.35}
 .list td{height:23pt;padding:0 5pt;border-bottom:1pt solid #BBB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
 
-const spaced = (digits: string, at: number) => `${digits.slice(0, at)} ${digits.slice(at)}`;
+export const spaced = (digits: string, at: number) => `${digits.slice(0, at)} ${digits.slice(at)}`;
 
-function classOf(child: FamilySlip["children"][number]): string {
+export function classOf(child: FamilySlip["children"][number]): string {
   return child.className ? [child.className, child.sectionName].filter(Boolean).join("-") : "";
 }
 
@@ -236,6 +238,7 @@ function listPages(input: FamilySlipsInput): string[] {
 }
 
 export function renderFamilySlips(input: FamilySlipsInput) {
+  if (input.look.paper) return renderThermalFamilySlips(input, input.look.paper);
   const { perSheet, language, colour, list } = input.look;
   const size = SIZES[perSheet];
   const sheets: string[] = [];

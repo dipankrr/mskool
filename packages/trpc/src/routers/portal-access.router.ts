@@ -5,6 +5,8 @@ import {
   familyCodeListSchema,
   familyCodePrintInput,
   familyCodePrintSchema,
+  familyCodeStripInput,
+  familyCodeStripSchema,
   familySlipPreviewInput,
   familySlipPreviewSchema,
   issueFamilyCodeInput,
@@ -89,6 +91,12 @@ export const portalAccessRouter = {
     .input(familyCodeListInput)
     .output(familyCodeListSchema)
     .query(({ ctx, input }) => familyCodePrintService.list(ctx.scope, input.pick)),
+
+  /** The code just made by `issueCode`, as one receipt-roll strip. A mutation so the code stays out of the address. */
+  printCodeStrip: staffProcedure("portal_access:activate")
+    .input(familyCodeStripInput)
+    .output(familyCodeStripSchema)
+    .mutation(({ ctx, input }) => familyCodePrintService.strip(ctx.scope, input)),
 
   /** A sample sheet in the chosen look. Makes no codes. */
   previewCodeSlips: staffProcedure("portal_access:activate")

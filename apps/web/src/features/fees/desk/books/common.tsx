@@ -36,6 +36,7 @@ export const booksCopyEn = {
     collect: "Collect fee",
     printMenu: "Print",
     dayBook: (date: string) => `Day book for ${date}`,
+    dayRoll: (mm: number) => `Day's totals only, ${mm}mm roll`,
     cheques: "Cheques waiting to clear",
     stats: {
       taken: "Taken",

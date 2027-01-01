@@ -293,6 +293,14 @@ describe("due notices and lists", () => {
     const notices = withQr?.html.match(/class="notice"/g)?.length ?? 0;
     expect(notices).toBeGreaterThan(0);
     expect(withQr?.html.match(/<svg/g)).toHaveLength(notices);
+    const roll = await feeDocumentsService.notices(
+      w.scope,
+      { academicYearId: w.yearId, studentIds: [owes.id], perPage: 1, paper: "thermal_58" },
+      true,
+    );
+    expect(roll).toMatchObject({ width: 164 });
+    expect(roll?.html).toContain(owes.name);
+    expect(roll?.html.match(/<svg/g)).toHaveLength(1);
     await feeDocumentsService.updatePrintSettings(w.scope, { upiMode: "off" }, w.adminId);
 
     const owing = await feeDocumentsService.defaulters(
@@ -370,6 +378,11 @@ describe("statement, day book and structure sheet", () => {
     expect(doc?.html).toContain(payment.receiptNumber);
     expect(doc?.html).toContain("Total received");
     expect(doc?.html).toContain("Cash in hand from today");
+    // A receipt roll has the same total and no list of payments (ADR-132).
+    const roll = await feeDocumentsService.dayBook(w.scope, { academicYearId: w.yearId, date: "2025-11-20", paper: "thermal_58" });
+    const received = /Total received<\/td><td class="num">([^<]+)/;
+    expect(roll?.html.match(received)?.[1]).toBe(doc?.html.match(received)?.[1]);
+    expect(roll?.html).not.toContain(payment.receiptNumber);
   }, 120_000);
 
   it("the payments and ledger lists print the filtered rows with their totals, and nothing of another school", async () => {

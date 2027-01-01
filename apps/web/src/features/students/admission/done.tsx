@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WhatsAppButton, useParentContacts, useParentMessages } from "@/components/whatsapp";
+import { SLIP_FEES, SLIP_PAPERS, useSlipFees, useSlipFirstMonth, useSlipPaper, type SlipPaper } from "@/features/print/desk/slip-paper";
 import { useActiveContext } from "@/features/session/active-context";
 import { formatIsoDate } from "@/lib/format";
 import { compareMoney, formatMoney } from "@/lib/money";
@@ -44,6 +45,9 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
   // The joining code on the slip: a second print, with the receipt say, keeps it.
   const [made, setMade] = useState<MadeFamilyCode[]>([]);
   const withCode = has("portal_access:activate");
+  const [paper, setPaper] = useSlipPaper();
+  const [slipFees, setSlipFees] = useSlipFees();
+  const [firstMonth, setFirstMonth] = useSlipFirstMonth();
 
   const fees = summary.data?.fees ?? null;
   const collectFirst =
@@ -57,12 +61,13 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
     // Opened inside the click, before any await, so no popup blocker stops it.
     const win = window.open("", "_blank");
     try {
-      const withFees = fees?.hasPlan ? "admission" : "none";
+      const withFees = fees?.hasPlan ? slipFees : "none";
       const doc = await document.mutateAsync({
         ...scopeArgs(),
         studentIds: [admitted.id],
         fees: withFees,
-        layout: fees && !fees.fitsHalf.admission ? "one" : "two",
+        firstMonth,
+        layout: paper !== "a4" ? paper : fees && withFees !== "none" && !fees.fitsHalf[withFees === "admission_only" && firstMonth ? "admission_first_month" : withFees] ? "one" : "two",
         code: withCode ? "new" : "none",
         made,
       });
@@ -113,7 +118,7 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
           </div>
         </div>
 
-        <div className="mt-5 flex items-center gap-3.5 rounded-xl bg-foreground px-4 py-3.5 text-background">
+        <div className="mt-5 flex flex-wrap items-center gap-3.5 rounded-xl bg-foreground px-4 py-3.5 text-background">
           <div className="grid size-10 flex-none place-items-center rounded-[10px] bg-white/12">
             {collectFirst ? <ReceiptIcon aria-hidden className="size-5" /> : <PrinterIcon aria-hidden className="size-5" />}
           </div>
@@ -125,6 +130,37 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
               {printError ? t.done.printFailed : collectFirst ? t.done.dueTodayMeta : withCode && admitted.familyCount > 0 ? t.done.slipMetaCode : t.done.slipMeta}
             </span>
           </div>
+          {fees?.hasPlan ? (
+            <select
+              aria-label={t.done.fees}
+              // One list here: the first month is a tick on the Print page.
+              value={slipFees === "admission_only" && firstMonth ? "first_month" : slipFees}
+              onChange={(e) => {
+                const next = e.target.value as typeof slipFees | "first_month";
+                setSlipFees(next === "first_month" ? "admission_only" : next);
+                if (next === "first_month" || next === "admission_only") setFirstMonth(next === "first_month");
+              }}
+              className="h-9 flex-none rounded-[10px] border border-white/25 bg-transparent px-2 text-[13px] text-white [&>option]:text-foreground"
+            >
+              {SLIP_FEES.flatMap((one) => (one === "admission_only" ? ([one, "first_month"] as const) : [one])).map((one) => (
+                <option key={one} value={one}>
+                  {t.done.feeChoices[one]}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <select
+            aria-label={t.done.paper}
+            value={paper}
+            onChange={(e) => setPaper(e.target.value as SlipPaper)}
+            className="h-9 flex-none rounded-[10px] border border-white/25 bg-transparent px-2 text-[13px] text-white [&>option]:text-foreground"
+          >
+            {SLIP_PAPERS.map((one) => (
+              <option key={one} value={one}>
+                {t.done.papers[one]}
+              </option>
+            ))}
+          </select>
           {collectFirst ? (
             <div className="flex flex-none items-center gap-3">
               <button

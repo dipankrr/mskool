@@ -17,6 +17,7 @@ import {
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import { todayInIst } from "./enrollment-status";
+import { currentBreakup, savedBreakups } from "./fee-breakup";
 import { monthKey, monthsBetween, periodOptions } from "./fees-maths";
 import { refuse } from "./service-error";
 
@@ -55,6 +56,15 @@ const plansOf = (schoolId: string, yearId: string) =>
   and(eq(feeStructures.schoolId, schoolId), eq(feeStructures.academicYearId, yearId), eq(feeStructures.isActive, true));
 const settingsOf = (schoolId: string, yearId: string) =>
   and(eq(feeSessionSettings.schoolId, schoolId), eq(feeSessionSettings.academicYearId, yearId));
+
+/** A copied breakup, while it still adds up: the draft may have given the fee a new price. */
+function draftBreakups(line: Fees["plans"][number]["lines"][number], now: string) {
+  const sum = (line.breakup ?? []).reduce((n, part) => n + Math.round(part.amount * 100), 0);
+  const priced = line.periods?.[0] ?? line.amount;
+  if (line.frequency !== "once" || sum === 0 || sum !== Math.round(line.amount * 100) || priced !== line.amount) return [];
+  const parts = line.breakup!.map((part) => ({ name: part.name, amount: money(part.amount) }));
+  return savedBreakups([], parts, { frequency: line.frequency, amount: money(line.amount) }, now);
+}
 
 /** The value most of them have. */
 function commonest<T extends string>(values: T[], fallback: T): T {
@@ -130,6 +140,7 @@ export const setupFeesService = {
         frequency: l.frequency,
         whoPays: l.whoPays,
         amount,
+        ...(currentBreakup(l.breakups).length ? { breakup: currentBreakup(l.breakups).map((part) => ({ name: part.name, amount: Number(part.amount) })) } : {}),
         periods: plain ? null : amounts,
         ...(due.size ? { dueDates: options.map((o) => due.get(o.key) ?? null) } : {}),
       };
@@ -141,6 +152,7 @@ export const setupFeesService = {
       types.push({
         name: headName.get(h.id)!,
         category: h.category,
+        ...(h.partOfAdmission ? { partOfAdmission: true } : {}),
         shortCode: h.shortCode,
         description: h.description,
         taxPercentage: h.isTaxable && h.taxPercentage !== null ? Number(h.taxPercentage) : null,
@@ -269,6 +281,7 @@ export const setupFeesService = {
               shortCode: t.shortCode || null,
               description: t.description || null,
               category: t.category,
+              partOfAdmission: t.partOfAdmission ?? false,
               isTaxable: t.taxPercentage != null,
               taxPercentage: t.taxPercentage != null ? String(t.taxPercentage) : null,
               createdBy: userId,
@@ -304,6 +317,7 @@ export const setupFeesService = {
       if (links.length) await tx.insert(feeStructureSections).values(links);
 
       const lines = coming.flatMap((c) => c.plan.lines.map((line) => ({ line, feeStructureId: idOf(c), feeHeadId: headId.get(norm(line.type))! })));
+      const now = new Date().toISOString();
       const rows = await tx
         .insert(feeStructureLines)
         .values(
@@ -314,6 +328,7 @@ export const setupFeesService = {
             frequency: l.line.frequency,
             amount: money(l.line.amount),
             whoPays: l.line.whoPays,
+            breakups: draftBreakups(l.line, now),
           })),
         )
         .returning({ id: feeStructureLines.id, feeStructureId: feeStructureLines.feeStructureId, feeHeadId: feeStructureLines.feeHeadId });

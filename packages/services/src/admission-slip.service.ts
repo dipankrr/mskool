@@ -13,6 +13,7 @@ import {
   feeHeads,
   feeInstallments,
   feePayments,
+  paymentAllocations,
   guardians,
   openingBalances,
   schools,
@@ -23,7 +24,7 @@ import {
   studentPhotos,
   students,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, min, ne, notInArray } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import { periodOf, slipFitSummary, type SlipFeeItem } from "./admission-slip-documents/lines";
 import { renderAdmissionSlips, type SlipJoin, type SlipSchool, type SlipStudent } from "./admission-slip-documents/render";
@@ -32,6 +33,7 @@ import { familyAppQr, familyCodePrintService } from "./family-code-print.service
 import { fileNameOf } from "./fee-documents/html";
 import { feeDocumentsService } from "./fee-documents.service";
 import { feesBillingService } from "./fees-billing.service";
+import { loadBreakups } from "./fee-breakup";
 import { fromCents, toCents } from "./fees-maths";
 import { idCardPrintService } from "./id-card-print.service";
 import { normalizePhone } from "./phone";
@@ -171,11 +173,14 @@ export class AdmissionSlipService {
         ),
       );
 
-    const [raised, opening, planned] = await Promise.all([
+    const [raised, opening, planned, breakups] = await Promise.all([
       db
         .select({
+          id: feeInstallments.id,
+          assignmentId: feeInstallments.studentFeeAssignmentId,
           feeHeadId: feeInstallments.feeHeadId,
           headName: feeHeads.name,
+          admission: feeHeads.partOfAdmission,
           periodKey: feeInstallments.periodKey,
           description: feeInstallments.description,
           periodMonth: feeInstallments.periodMonth,
@@ -217,7 +222,37 @@ export class AdmissionSlipService {
       assignment && assignment.status !== "cancelled"
         ? feesBillingService.planFor(db, assignment)
         : Promise.resolve([]),
+      loadBreakups(db, organizationId, [assignment?.id ?? null]),
     ]);
+    const onceIds = raised.filter((row) => row.periodKey === "once" && toCents(row.paidAmount) > 0n).map((row) => row.id);
+    const paidOn =
+      onceIds.length === 0
+        ? []
+        : await db
+            .select({ id: paymentAllocations.installmentId, at: min(feePayments.createdAt) })
+            .from(paymentAllocations)
+            .innerJoin(feePayments, eq(feePayments.id, paymentAllocations.paymentId))
+            .where(
+              and(
+                inArray(paymentAllocations.installmentId, onceIds),
+                eq(paymentAllocations.organizationId, organizationId),
+                notInArray(feePayments.paymentStatus, ["reversed", "cancelled", "bounced"]),
+              ),
+            )
+            .groupBy(paymentAllocations.installmentId);
+    const firstPaid = new Map(paidOn.map((row) => [row.id, row.at]));
+    /** A one-time fee's printed breakup. `price` is before any discount. */
+    const onceFacts = (due: { feeHeadId: string; periodKey: string; price: bigint; at: Date | null; admission: boolean }) => {
+      if (due.periodKey !== "once") return { repeats: !due.periodKey.startsWith("one:") };
+      const assignmentId = assignment?.id ?? null;
+      const parts = breakups.parts({ assignmentId, feeHeadId: due.feeHeadId, amount: due.price, at: due.at });
+      return {
+        once: true,
+        admission: due.admission,
+        newOnly: breakups.newOnly(assignmentId, due.feeHeadId),
+        parts: parts?.map((part) => ({ name: part.name, amount: toCents(part.amount) })) ?? null,
+      };
+    };
 
     const items: SlipFeeItem[] = [];
     for (const row of opening) {
@@ -255,12 +290,14 @@ export class AdmissionSlipService {
         balance: waived ? 0n : net - paid,
         waived,
         previous: false,
+        discount: waived ? 0n : toCents(row.amount) - net,
+        ...onceFacts({ feeHeadId: row.feeHeadId, periodKey: row.periodKey, price: toCents(row.amount), at: firstPaid.get(row.id) ?? null, admission: row.admission }),
       });
     }
 
     if (planned.length > 0) {
       const heads = await db
-        .select({ id: feeHeads.id, name: feeHeads.name })
+        .select({ id: feeHeads.id, name: feeHeads.name, admission: feeHeads.partOfAdmission })
         .from(feeHeads)
         .where(
           and(
@@ -268,10 +305,10 @@ export class AdmissionSlipService {
             eq(feeHeads.organizationId, organizationId),
           ),
         );
-      const headName = new Map(heads.map((row) => [row.id, row.name]));
+      const headOf = new Map(heads.map((row) => [row.id, row]));
       for (const due of planned) {
         if (taken.has(`${due.feeHeadId}|${due.periodKey}`)) continue;
-        const name = headName.get(due.feeHeadId) ?? "Fee";
+        const name = headOf.get(due.feeHeadId)?.name ?? "Fee";
         items.push({
           headName: name,
           period: periodOf(due.description, name),
@@ -283,6 +320,7 @@ export class AdmissionSlipService {
           balance: due.amountCents,
           waived: false,
           previous: false,
+          ...onceFacts({ feeHeadId: due.feeHeadId, periodKey: due.periodKey, price: due.amountCents, at: null, admission: headOf.get(due.feeHeadId)?.admission ?? false }),
         });
       }
     }
@@ -498,6 +536,7 @@ export class AdmissionSlipService {
       students: ordered,
       layout: input.layout,
       fees: input.fees,
+      firstMonth: input.firstMonth,
       today,
       appQrSvg,
     });

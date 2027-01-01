@@ -16,17 +16,21 @@ import { imageRefSchema } from "./storage.contract";
 const isoDate = z.iso.date();
 const money = z.string();
 
-/** Two copies (parent + office) on half A4 each, or one full page. */
-export const admissionSlipLayoutSchema = z.enum(["two", "one"]);
+/**
+ * Two copies (parent + office) on half A4 each, one full page, or the parent's
+ * copy on a receipt roll, which leaves out what the office keeps (ADR-132).
+ */
+export const admissionSlipLayoutSchema = z.enum(["two", "one", "thermal_58", "thermal_80"]);
 export type AdmissionSlipLayout = z.infer<typeof admissionSlipLayoutSchema>;
 
 /**
  * What the fee table shows:
+ *   admission_only  one-time fees at admission with their breakup, no monthly fees
  *   admission    fees due by today line by line, later ones grouped by fee
  *   instalments  one line per fee and period, with due dates
  *   none         no fee table
  */
-export const admissionSlipFeesSchema = z.enum(["admission", "instalments", "none"]);
+export const admissionSlipFeesSchema = z.enum(["admission_only", "admission", "instalments", "none"]);
 export type AdmissionSlipFees = z.infer<typeof admissionSlipFeesSchema>;
 
 /**
@@ -61,9 +65,9 @@ export const admissionSlipSummarySchema = z.object({
       dueNow: money,
       /** Receipts dated today, oldest first. */
       receiptsToday: z.array(z.string()),
-      lines: z.object({ admission: z.number().int(), instalments: z.number().int() }),
+      lines: z.object({ admission_only: z.number().int(), admission: z.number().int(), instalments: z.number().int() }),
       /** Whether two copies on half A4 can hold each choice; when not, that student prints a full page. */
-      fitsHalf: z.object({ admission: z.boolean(), instalments: z.boolean() }),
+      fitsHalf: z.object({ admission_only: z.boolean(), admission_first_month: z.boolean(), admission: z.boolean(), instalments: z.boolean() }),
     })
     .nullable(),
 });
@@ -106,6 +110,8 @@ export const admissionSlipDocumentInput = z.object({
   studentIds: z.array(z.uuid()).min(1).max(ADMISSION_SLIP_PRINT_LIMIT),
   layout: admissionSlipLayoutSchema,
   fees: admissionSlipFeesSchema,
+  /** With `admission_only`: the student's first billed month too, in the same total. */
+  firstMonth: z.boolean().optional(),
   /** Left out by phones on an older version: no code. */
   code: admissionSlipCodeSchema.optional(),
   /** Codes this caller was given for these slips, to print again unchanged. */

@@ -1739,6 +1739,8 @@ export const copy = {
         once: "Works once",
         whatsapp: "Share on WhatsApp",
         share: "Share code another way",
+        printRoll: (mm: number) => `Print, ${mm}mm`,
+        printHelp: "On a receipt roll, through a computer or a print app.",
         noWhatsapp: "No WhatsApp number for this parent. Share the code another way.",
       },
     },

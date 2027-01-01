@@ -1,7 +1,7 @@
 "use client";
 
 import { PrinterIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Card, Skeleton, Tick, inputClass, td, th } from "@/features/academics/desk/ui";
@@ -87,15 +87,16 @@ export function Options<T extends string>({
   cols = 1,
 }: {
   value: T;
-  options: readonly { value: T; label: string; meta?: string; disabled?: boolean }[];
+  /** `extra` shows under the option while it is picked. */
+  options: readonly { value: T; label: string; meta?: string; disabled?: boolean; extra?: ReactNode }[];
   onChange: (v: T) => void;
   cols?: 1 | 2;
 }) {
   return (
     <div role="radiogroup" className={cn("grid gap-1.5", cols === 2 && "grid-cols-2")}>
       {options.map((o) => (
+        <Fragment key={o.value}>
         <button
-          key={o.value}
           type="button"
           role="radio"
           aria-checked={value === o.value}
@@ -109,6 +110,8 @@ export function Options<T extends string>({
           <b className="block text-[13px] font-semibold">{o.label}</b>
           {o.meta ? <span className="block text-[11.5px] leading-snug text-muted-foreground">{o.meta}</span> : null}
         </button>
+        {value === o.value ? o.extra : null}
+        </Fragment>
       ))}
     </div>
   );

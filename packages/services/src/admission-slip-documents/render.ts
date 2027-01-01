@@ -1,6 +1,9 @@
+import type { AdmissionSlipFees, AdmissionSlipLayout } from "@repo/contracts";
 import { FAMILY_APP_HOST } from "../family-app-link";
 import { A4, esc, longDate } from "../fee-documents/html";
-import { fitSlip, plainAmount, type FontStep, type SlipFeeItem, type SlipLine } from "./lines";
+import { isThermal } from "../fee-documents/thermal";
+import { admissionTable, CAPACITY, fitColumns, fitSlip, plainAmount, type AdmissionTable, type FontStep, type SlipFeeItem, type SlipLine } from "./lines";
+import { renderThermalSlips } from "./thermal";
 
 /**
  * Admission slips as finished HTML (ADR-083). Black and white safe, because most
@@ -10,6 +13,7 @@ import { fitSlip, plainAmount, type FontStep, type SlipFeeItem, type SlipLine } 
  * Two copies: the parent's half on top (with the app QR), the office's half
  * below, cut along the dashed line. A student whose fees don't fit half a page
  * gets two full pages instead, one per copy. One page: the parent's copy only.
+ * A receipt roll has its own shorter slip, in thermal.ts.
  *
  * Nothing here reads the database.
  */
@@ -63,8 +67,10 @@ export type SlipStudent = {
 export type SlipRenderInput = {
   school: SlipSchool;
   students: SlipStudent[];
-  layout: "two" | "one";
-  fees: "admission" | "instalments" | "none";
+  layout: AdmissionSlipLayout;
+  fees: AdmissionSlipFees;
+  /** With "admission_only": the first billed month as well. */
+  firstMonth?: boolean;
   today: string;
   /** The app's link as an SVG QR, or null to leave the app box out. */
   appQrSvg: string | null;
@@ -131,6 +137,14 @@ table.ft td{padding:1.3pt 5pt;line-height:1.15;border-bottom:1pt solid #CCC;font
 table.ft th.r,table.ft td.r{text-align:right;white-space:nowrap}
 table.ft td small{color:#555;font-size:.82em;margin-left:4pt}
 table.ft td.bal{font-weight:800}
+table.ft tr.has td{border-bottom:none}
+table.ft tr.pt td{white-space:normal;color:#333;font-size:.82em;padding-top:0}
+.cols{display:flex;gap:12pt;align-items:flex-start}
+.cols table.ft{flex:1;min-width:0}
+table.ft tr.hd td{font-weight:800}
+.sum{display:flex;gap:16pt;justify-content:flex-end;border-top:1.5pt solid #111;border-bottom:1.5pt solid #111;padding:2pt 5pt;font-weight:800;font-variant-numeric:tabular-nums}
+.sum span:first-child{margin-right:auto}
+.left{font-size:7.5pt;color:#333;margin-top:2pt}
 table.ft tr.tot td{border-top:1.5pt solid #111;border-bottom:1.5pt solid #111;font-weight:800;font-size:1.1em}
 .nofee{margin-top:7pt;font-size:9pt;border:1pt dashed #777;padding:5pt 8pt;color:#333}
 .app{margin-top:5pt;display:flex;gap:9pt;align-items:center;border:1pt solid #111;padding:3pt 8pt}
@@ -262,11 +276,12 @@ function feeTable(lines: SlipLine[], font: FontStep, withDates: boolean, totals:
           ? `from ${longDate(line.dueDate)}`
           : longDate(line.dueDate)
         : "";
-      return `<tr><td>${esc(line.label)}${line.note ? `<small>${esc(line.note)}</small>` : ""}</td>${
+      const parts = line.parts ? `<tr class="pt"><td colspan="${dated ? 5 : 4}">${esc(line.parts)}</td></tr>` : "";
+      return `<tr${parts ? ' class="has"' : ""}><td>${esc(line.label)}${line.note ? `<small>${esc(line.note)}</small>` : ""}</td>${
         dated ? `<td>${esc(when)}</td>` : ""
       }<td class="r">${plainAmount(line.amount)}</td><td class="r">${line.waived ? "waived" : dash(line.paid)}</td><td class="r${
         line.balance > 0n ? " bal" : ""
-      }">${dash(line.balance)}</td></tr>`;
+      }">${dash(line.balance)}</td></tr>${parts}`;
     })
     .join("");
   const tot = totals
@@ -281,6 +296,7 @@ function totalsOf(items: SlipFeeItem[]): SlipLine {
   return {
     label: "Total",
     note: null,
+    parts: null,
     dueDate: null,
     lastDueDate: null,
     amount: items.reduce((sum, item) => sum + item.amount, 0n),
@@ -288,6 +304,45 @@ function totalsOf(items: SlipFeeItem[]): SlipLine {
     balance: items.reduce((sum, item) => sum + item.balance, 0n),
     waived: false,
   };
+}
+
+const sessionOf = (student: SlipStudent) => (student.sessionName ? ` · Session ${esc(student.sessionName)}` : "");
+
+function noFees(student: SlipStudent, full: boolean): string {
+  return `<div class="${full ? "sec" : "fth"}">Fees${sessionOf(student)}</div><div class="nofee">No fees are set for this student yet. The office will give the fee details.</div>`;
+}
+
+function feesHeading(input: SlipRenderInput, student: SlipStudent, title: string, full: boolean): string {
+  return `<div class="${full ? "sec" : "fth"}">${esc(title)}${sessionOf(student)}<span>${paidNote(student, input.today)}</span></div>`;
+}
+
+/** Admission fees only (ADR-133): the breakup as rows, in columns when it is long, then one total. */
+function admissionBlock(
+  input: SlipRenderInput,
+  student: SlipStudent,
+  table: AdmissionTable,
+  fit: { columns: number; font: FontStep },
+  full: boolean,
+): string {
+  if (table.rows.length === 0) return noFees(student, full);
+  const each = Math.ceil(table.rows.length / fit.columns);
+  const columns = Array.from({ length: fit.columns }, (_, i) => table.rows.slice(i * each, (i + 1) * each))
+    .map(
+      (rows) =>
+        `<table class="ft"><colgroup><col><col style="width:${fit.columns === 1 ? 18 : 30}%"></colgroup><tr><th>Particulars</th><th class="r">Amount</th></tr>${rows
+          .map((row) =>
+            row.amount === null
+              ? `<tr class="hd"><td colspan="2">${esc(row.label)}</td></tr>`
+              : `<tr><td>${esc(row.label)}</td><td class="r">${plainAmount(row.amount)}</td></tr>`,
+          )
+          .join("")}</table>`,
+    )
+    .join("");
+  return `${feesHeading(input, student, table.title, full)}<div style="font-size:${fit.font}pt"><div class="cols">${columns}</div><div class="sum"><span>Total ${total(
+    table.total,
+  )}</span><span>Received ${total(table.paid)}</span><span>Balance ${total(table.balance)}</span></div></div>${
+    table.note ? `<div class="left">${table.note}</div>` : ""
+  }`;
 }
 
 function feesBlock(
@@ -299,13 +354,8 @@ function feesBlock(
   last: boolean,
 ): string {
   if (input.fees === "none") return "";
-  const session = student.sessionName ? ` · Session ${esc(student.sessionName)}` : "";
-  if (student.items.length === 0) {
-    return `<div class="${full ? "sec" : "fth"}">Fees${session}</div><div class="nofee">No fees are set for this student yet. The office will give the fee details.</div>`;
-  }
-  const heading = full
-    ? `<div class="sec">Fees${session}<span>${paidNote(student, input.today)}</span></div>`
-    : `<div class="fth">Fees${session}<span>${paidNote(student, input.today)}</span></div>`;
+  if (student.items.length === 0) return noFees(student, full);
+  const heading = feesHeading(input, student, "Fees", full);
   return `${heading}${feeTable(lines, font, full, last ? totalsOf(student.items) : null)}`;
 }
 
@@ -336,11 +386,11 @@ function signatures(copy: "parent" | "office" | null): string {
   return `<div class="sig"><div>Parent</div><div>${copy === "office" ? "Received by" : "Office"}</div><div>Principal</div></div>`;
 }
 
-function halfSlip(input: SlipRenderInput, student: SlipStudent, lines: SlipLine[], font: FontStep, copy: "parent" | "office") {
+function halfSlip(input: SlipRenderInput, student: SlipStudent, fees: string, copy: "parent" | "office") {
   return `<div class="half">${header(input.school, copy === "parent" ? "PARENT COPY" : "OFFICE COPY", false)}${band(
     student,
     false,
-  )}${who(student, false, copy === "parent")}${familyLine(student)}${feesBlock(input, student, lines, font, false, true)}${
+  )}${who(student, false, copy === "parent")}${familyLine(student)}${fees}${
     copy === "parent" ? appBox(input, student) : ""
   }${signatures(copy)}</div>`;
 }
@@ -348,27 +398,41 @@ function halfSlip(input: SlipRenderInput, student: SlipStudent, lines: SlipLine[
 function fullSlip(
   input: SlipRenderInput,
   student: SlipStudent,
-  pages: SlipLine[][],
-  font: FontStep,
+  /** The fee table, cut into pages. */
+  pages: string[],
   copy: "parent" | "office" | null,
 ): string[] {
   const label = copy === "parent" ? "PARENT COPY" : copy === "office" ? "OFFICE COPY" : null;
-  return pages.map((lines, index) => {
+  return pages.map((fees, index) => {
     const last = index === pages.length - 1;
     const top =
       index === 0
         ? `${band(student, false)}${who(student, true, copy !== "office")}${familyTable(student)}`
         : `${band(student, true)}<div class="cont">${esc(student.name)} · ${esc(student.admissionNumber)}</div>`;
     const tail = last ? `${copy !== "office" ? appBox(input, student) : ""}${signatures(copy)}` : "";
-    return `<div class="full">${header(input.school, label, true)}${top}${feesBlock(
-      input,
-      student,
-      lines,
-      font,
-      true,
-      last,
-    )}${tail}</div>`;
+    return `<div class="full">${header(input.school, label, true)}${top}${fees}${tail}</div>`;
   });
+}
+
+/** One student's fee table, and the paper it needs. */
+function feesOf(
+  input: SlipRenderInput,
+  student: SlipStudent,
+  layout: "two" | "one",
+): { paper: "half"; html: string } | { paper: "full"; pages: string[] } {
+  if (input.fees === "admission_only") {
+    const table = admissionTable(student.items, input.today, input.firstMonth);
+    const half = layout === "two" ? fitColumns(table.rows.length, CAPACITY.half) : null;
+    if (half) return { paper: "half", html: admissionBlock(input, student, table, half, false) };
+    const full = fitColumns(table.rows.length, CAPACITY.full) ?? { columns: 4, font: 8 as const };
+    return { paper: "full", pages: [admissionBlock(input, student, table, full, true)] };
+  }
+  const fit = fitSlip(student.items, input.fees, layout, input.today);
+  if (fit.paper === "half") return { paper: "half", html: feesBlock(input, student, fit.lines, fit.font, false, true) };
+  return {
+    paper: "full",
+    pages: fit.pages.map((lines, i) => feesBlock(input, student, lines, fit.font, true, i === fit.pages.length - 1)),
+  };
 }
 
 /** Every student's slip, one after another; each starts on a fresh sheet. */
@@ -380,20 +444,21 @@ export function renderAdmissionSlips(input: SlipRenderInput): {
   sheets: number;
   fullPage: number;
 } {
+  if (isThermal(input.layout)) return renderThermalSlips(input, input.layout);
   const pages: string[] = [];
   let fullPage = 0;
   for (const student of input.students) {
-    const fit = fitSlip(student.items, input.fees, input.layout, input.today);
-    if (fit.paper === "half") {
-      pages.push(halfSlip(input, student, fit.lines, fit.font, "parent") + halfSlip(input, student, fit.lines, fit.font, "office"));
+    const fees = feesOf(input, student, input.layout);
+    if (fees.paper === "half") {
+      pages.push(halfSlip(input, student, fees.html, "parent") + halfSlip(input, student, fees.html, "office"));
       continue;
     }
     if (input.layout === "two") {
       fullPage += 1;
-      pages.push(...fullSlip(input, student, fit.pages, fit.font, "parent"));
-      pages.push(...fullSlip(input, student, fit.pages, fit.font, "office"));
+      pages.push(...fullSlip(input, student, fees.pages, "parent"));
+      pages.push(...fullSlip(input, student, fees.pages, "office"));
     } else {
-      pages.push(...fullSlip(input, student, fit.pages, fit.font, null));
+      pages.push(...fullSlip(input, student, fees.pages, null));
     }
   }
   const body = pages

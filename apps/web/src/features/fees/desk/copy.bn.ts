@@ -165,6 +165,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       notice: "বাকির নোটিশ",
       noticeSub: (a) => `${a}, UPI QR সহ`,
       noticeNone: "এখন কিছু বাকি নেই",
+      noticeRoll: (mm) => `${mm}mm রোল`,
       noDues: "নো-ডিউজ সার্টিফিকেট",
       noDuesSub: "কিছু বাকি নেই বলে লেখা থাকে",
       noDuesBlocked: (a) => `এখনও ${a} বাকি`,
@@ -310,6 +311,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
     lists: {
       defaulters: "বাকিদারদের লিস্ট",
       dayBook: "আজকের ডে বুক",
+      dayRoll: (mm) => `শুধু আজকের মোট, ${mm}mm রোল`,
       cheques: "ক্লিয়ারের অপেক্ষায় থাকা চেক",
     },
     collect: "ফি জমা নিন",

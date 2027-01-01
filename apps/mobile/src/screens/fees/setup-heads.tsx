@@ -142,7 +142,7 @@ const NOT_USED = { structures: 0, services: 0 };
 
 function HeadRow({ head, use, onPress }: { head: Head; use: { structures: number; services: number } | null; onPress?: () => void }) {
   const tax = head.taxPercentage && parseMoney(head.taxPercentage) !== null ? formatAmountDigits(head.taxPercentage) : null;
-  const facts = [head.shortCode, head.isTaxable ? words.gst(tax) : null].filter(Boolean).join(" · ");
+  const facts = [head.partOfAdmission ? words.admission : null, head.shortCode, head.isTaxable ? words.gst(tax) : null].filter(Boolean).join(" · ");
   const uses = use ? [use.structures > 0 ? words.used(use.structures) : null, use.services > 0 ? words.students(use.services) : null].filter(Boolean).join(", ") : null;
   return (
     <Pressable
@@ -196,6 +196,8 @@ function HeadSheet({
   const [category, setCategory] = useState<HeadCategory>(
     (head?.category as HeadCategory | undefined) ?? "regular",
   );
+  // Only a fee paid once can be one of the admission fees (ADR-133).
+  const [admission, setAdmission] = useState(head?.partOfAdmission ?? false);
   const [isTaxable, setIsTaxable] = useState(head?.isTaxable ?? false);
   const [tax, setTax] = useState(
     head?.taxPercentage ? head.taxPercentage.replace(/\.00$/, "") : "",
@@ -254,6 +256,7 @@ function HeadSheet({
       shortCode: shortCode.trim().length > 0 ? shortCode.trim() : null,
       description: description.trim().length > 0 ? description.trim() : null,
       category,
+      partOfAdmission: category === "one_time" && admission,
       isTaxable,
       taxPercentage: isTaxable ? tax.trim() : null,
     };
@@ -378,6 +381,9 @@ function HeadSheet({
         help={copy.fees.setup.heads.categoryHelp}
         testIDPrefix="fee-head-category"
       />
+      {category === "one_time" ? (
+        <SwitchRow label={words.admission} value={admission} onChange={setAdmission} help={words.admissionHint} testID="fee-head-admission" />
+      ) : null}
       {more ? (
         <>
       <FormField

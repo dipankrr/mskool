@@ -1,3 +1,4 @@
+import { readBreakup, type BreakupRow } from "@repo/contracts/fee-breakup";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -23,6 +24,7 @@ import { formatAmountDigits, formatMoney, parseMoney, sanitizeAmountInput, toInp
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
+import { BreakupEditor } from "./breakup-editor";
 
 type Fees = inferRouterOutputs<AppRouter>["fees"];
 export type Structure = Fees["structure"]["byId"];
@@ -282,6 +284,12 @@ export function LineSheet({
     (line?.frequency as Frequency | undefined) ?? "monthly",
   );
   const [amount, setAmount] = useState(line ? toInputAmount(line.amount) : "");
+  // Null: no breakup. Only a fee charged once can have one (ADR-133).
+  const [parts, setParts] = useState<BreakupRow[] | null>(
+    line?.breakup.length ? line.breakup.map((part) => ({ name: part.name, amount: toInputAmount(part.amount) })) : null,
+  );
+  const split = frequency === "once" && parts ? readBreakup(parts) : null;
+  const price = split ? split.total : amount;
   const [whoPays, setWhoPays] = useState<"everyone" | "new_students">(
     (line?.whoPays as "everyone" | "new_students" | undefined) ?? "everyone",
   );
@@ -333,7 +341,7 @@ export function LineSheet({
 
   const [checking, setChecking] = useState(false);
   const pending = addLine.isPending || updateLine.isPending || checking;
-  const parsed = parseMoney(amount);
+  const parsed = parseMoney(price);
   const headOptions = heads
     .filter(
       (head) =>
@@ -370,7 +378,7 @@ export function LineSheet({
     setSubmitted(true);
     setError(null);
     if (!editing && !feeHeadId) return;
-    if (parsed === null || parsed < 0n || keys.length === 0) return;
+    if (parsed === null || parsed < 0n || split?.problem || keys.length === 0) return;
 
     // Dues already made for a month taken off stay owed: say so first.
     if (line?.periods.some((period) => !selected.has(period.periodKey))) {
@@ -404,14 +412,14 @@ export function LineSheet({
           organizationId,
           schoolId,
           id: line.id,
-          data: { amount, frequency, whoPays, periodKeys: keys },
+          data: { amount: price, frequency, whoPays, periodKeys: keys, breakup: split?.parts ?? [] },
         });
       } else if (feeHeadId) {
         await addLine.mutateAsync({
           organizationId,
           schoolId,
           id: structureId,
-          data: { feeHeadId, amount, frequency, whoPays, periodKeys: keys },
+          data: { feeHeadId, amount: price, frequency, whoPays, periodKeys: keys, breakup: split?.parts ?? [] },
         });
       }
       await Promise.all([
@@ -441,6 +449,18 @@ export function LineSheet({
       testIDPrefix="fee-line-sheet"
       footer={
         <View style={styles.sheetFooter}>
+          {/* Beside Save: a long list would hide it anywhere else. */}
+          {submitted && split?.problem ? (
+            <ThemedText
+              variant="meta"
+              color={colors.tone.critical.fg}
+              style={styles.splitText}
+              accessibilityLiveRegion="polite"
+              testID="fee-breakup-error"
+            >
+              {words.breakup.problem[split.problem]}
+            </ThemedText>
+          ) : null}
           <CapsuleButton
             title={copy.fees.setup.structure.lineSave}
             icon="check"
@@ -480,16 +500,53 @@ export function LineSheet({
         testIDPrefix="fee-line-frequency"
       />
 
-      <FormField
-        label={words.amountLabel[frequency]}
-        value={amount}
-        onChangeText={(next) => setAmount(sanitizeAmountInput(next))}
-        placeholder="1000"
-        keyboardType="decimal-pad"
-        error={amountError}
-        maxLength={11}
-        testID="fee-line-amount"
-      />
+      {split ? (
+        <View style={styles.split} testID="fee-line-amount-locked">
+          <View style={styles.splitText}>
+            <ThemedText variant="caption">{words.amountLabel[frequency]}</ThemedText>
+            <ThemedText variant="meta">
+              {(parseMoney(amount) ?? 0n) > 0n && parseMoney(amount) !== parsed
+                ? words.breakup.was(formatMoney(amount))
+                : words.breakup.locked}
+            </ThemedText>
+          </View>
+          <ThemedText variant="name">{formatMoney(split.total)}</ThemedText>
+        </View>
+      ) : (
+        <FormField
+          label={words.amountLabel[frequency]}
+          value={amount}
+          onChangeText={(next) => setAmount(sanitizeAmountInput(next))}
+          placeholder="1000"
+          keyboardType="decimal-pad"
+          error={amountError}
+          maxLength={11}
+          testID="fee-line-amount"
+        />
+      )}
+
+      {frequency === "once" ? (
+        parts ? (
+          <BreakupEditor
+            rows={parts}
+            onChange={setParts}
+            onRemove={() => {
+              if (split?.parts.length) setAmount(toInputAmount(split.total));
+              setParts(null);
+            }}
+          />
+        ) : (
+          <CapsuleButton
+            title={words.breakup.add}
+            icon="add"
+            variant="secondary"
+            size="compact"
+            onPress={() => setParts([])}
+            style={styles.start}
+            testID="fee-breakup-add"
+          />
+        )
+      ) : null}
 
       {frequency !== "once" ? (
         <View style={styles.periods}>
@@ -586,6 +643,7 @@ export function LineSheet({
 export function PeriodSheet({
   name,
   period,
+  locked,
   organizationId,
   schoolId,
   onClose,
@@ -594,6 +652,8 @@ export function PeriodSheet({
   /** The fee this month's amount belongs to. */
   name: string;
   period: Line["periods"][number];
+  /** The fee has a breakup, so its amount is changed there. */
+  locked: boolean;
   organizationId: string;
   schoolId: string;
   onClose: () => void;
@@ -613,7 +673,7 @@ export function PeriodSheet({
         organizationId,
         schoolId,
         id: period.id,
-        data: { amount, dueDate },
+        data: { ...(locked ? {} : { amount }), dueDate },
       });
       await Promise.all([
         utils.fees.structure.listLines.invalidate(),
@@ -650,6 +710,8 @@ export function PeriodSheet({
         onChangeText={(next) => setAmount(sanitizeAmountInput(next))}
         keyboardType="decimal-pad"
         maxLength={11}
+        editable={!locked}
+        help={locked ? words.breakup.locked : undefined}
         testID="fee-period-amount"
       />
       <DateField
@@ -902,6 +964,9 @@ export function RuleSheet({
 }
 
 const styles = StyleSheet.create({
+  split: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: spacing.md },
+  splitText: { flex: 1, minWidth: 0 },
+  start: { alignSelf: "flex-start", marginTop: spacing.sm },
   hint: { paddingHorizontal: spacing.xs },
   periods: { gap: spacing.xs },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },

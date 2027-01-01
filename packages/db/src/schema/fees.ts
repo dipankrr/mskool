@@ -91,6 +91,10 @@ export const feeHeads = pgTable(
 
     category: feeHeadCategoryEnum().notNull().default("regular"),
 
+    // Prints under "Admission fees only" on the admission slip (ADR-133). Paper
+    // only: billing never reads it.
+    partOfAdmission: boolean().notNull().default(false),
+
     // GST applicability — flags only in v1 (plan deferral: no tax reporting).
     isTaxable: boolean().notNull().default(false),
     taxPercentage: numeric({ precision: 5, scale: 2 }),
@@ -187,6 +191,18 @@ export const feeLineFrequencyEnum = pgEnum("fee_line_frequency", [
 
 export const feeWhoPaysEnum = pgEnum("fee_who_pays", ["everyone", "new_students"]);
 
+/** One printed part of a fee: "Library", "1000.00". Not a fee of its own. */
+export interface FeeBreakupPart {
+  name: string;
+  amount: string;
+}
+
+/** What a fee's breakup was from `at` on. No parts means it was taken off then. */
+export interface FeeBreakupVersion {
+  at: string;
+  parts: FeeBreakupPart[];
+}
+
 /**
  * One fee head's entry inside a structure: how often it charges and how much
  * per period. Its schedule rows (`fee_line_periods`) are what dues are made
@@ -215,6 +231,10 @@ export const feeStructureLines = pgTable(
     // CHECKed >= 0, not > 0: a head can ride in a structure at zero.
     amount: numeric({ precision: 10, scale: 2 }).notNull(),
     whoPays: feeWhoPaysEnum().notNull().default("everyone"),
+    // What the fee is made of, for paper only (ADR-133): no due, balance or
+    // report reads it. Oldest first, the last one is current. Old ones stay, so
+    // an old receipt printed again keeps its own breakup.
+    breakups: jsonb().$type<FeeBreakupVersion[]>().notNull().default(sql`'[]'::jsonb`),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

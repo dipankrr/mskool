@@ -5464,7 +5464,7 @@ rolls back to its savepoint, and would undo anything sent beside it.
 
 ## ADR-130 - No internet, and mskool not answering
 
-**Status:** accepted on this branch; awaiting the owner's merge
+**Status:** accepted, merged 2027-01-01
 
 **Context.** A dead network and a dead server looked the same ("check your connection"), and both looked
 like other things: a wrong password, a sign-out, an empty class, "no session set". A server that hung was
@@ -5492,3 +5492,69 @@ noticed only after two full deadlines.
 
 **Consequences.** Every host in front of the API must pass `/health` through (the web desk's rewrite is in
 `next.config.mjs`). Working fully offline is not part of this.
+
+## ADR-132 - What prints on a receipt roll, and how
+
+**Status:** accepted, merged 2027-01-01. Adds to ADR-059 and ADR-083.
+
+**Context.** Only the fee receipt had 58mm and 80mm sizes. Its words ran past what the printer's head reaches
+(48mm of a 58mm roll, 72mm of an 80mm one), and its greys would have printed as scattered dots.
+
+**Decision.**
+
+- **One set of thermal rules** (`fee-documents/thermal.ts`): words stay inside the head's width, everything is
+  solid black, a CANCELLED stamp sits above the receipt instead of across it, and the page height is a
+  generous guess from the text, because the roll has no page height but a PDF needs one.
+- **The admission slip** has a parent's copy for the roll. Left out: photo, gender, blood group, address,
+  occupations, the other parents, the office copy, and the parent's and principal's signatures.
+- **The day book** on a roll is the day's totals only. The list of payments stays on A4.
+- **The web desk remembers the slip's paper on that computer** (a desk has one printer); the phone already did.
+
+**Consequences.** Printing still goes through the system's print screen, so a Bluetooth or Wi-Fi roll printer
+needs its driver on a computer or a print app on Android. In a batch of slips every page is as long as the
+longest one, since a PDF has one page size. No roll printer has been tried yet.
+
+**Added the same day.** One student's due notice, from their fee page on web and phone, one strip a
+notice. Joining codes: a class's slips on the web Family codes page, one family a strip with no colour
+and no list to sign, and one parent's code from the window that has just made it, on web and phone
+(`portalAccess.printCodeStrip`). That call takes the code back, checks it against the stored hash and
+draws it. It never makes, replaces or cancels a code, and refuses one that no longer works.
+
+**Deferred.** Printing straight from the app over Bluetooth or Wi-Fi; a whole class's due notices on a
+roll (the server can, no screen offers it).
+
+## ADR-133 - A fee's breakup is for paper only
+
+**Status:** accepted, merged 2027-01-01. Adds to ADR-059 and ADR-083.
+
+**Context.** Many schools print an admission fee as a long list (registration, library, sports, a development
+fund). Making each one a fee would fill the plan, the dues, the ledger and every report with rows nobody
+collects one by one.
+
+**Decision.**
+
+- **A breakup is names and amounts under a fee charged once.** A part has no due date, no paid mark, no
+  discount and no report. Billing, collecting and balances never read it.
+- **The parts make the amount.** With a breakup the amount is the sum and can't be typed, on the fee or on its
+  month. The server refuses a total that differs.
+- **The line keeps every version** (`fee_structure_lines.breakups`), and a paper looks up the one in force
+  when the fee was first paid. A reprinted receipt keeps its old list, and nothing is copied onto dues.
+- **A paper shows the parts only if they add up to that due.** Otherwise it prints the fee as one line.
+  So a due made before the breakup was typed shows it too, when the amounts agree.
+- **Part paid is never split.** The paper shows the whole fee with its parts, then what was paid and what is
+  left. It never says which part was paid. A concession is its own row.
+- **New students paying more** are two fees: the admission fee for everyone with the breakup, and a second fee
+  for new students only. On paper the second is the last row of the same table, under one total.
+- **The admission slip can print "Admission fees only"**, with a line saying monthly and other fees are not
+  shown. Web and phone remember the choice.
+- **The school says which fees those are**: a tick on the fee type, "Part of admission fees"
+  (`fee_heads.part_of_admission`), once for the whole branch. Fees only new students pay always print too. With
+  nothing ticked on a student's plan, the slip goes by what each once-only fee looks like: it has a breakup, is
+  paid, or is due by now. The setup template's Admission Fee comes ticked. A tick per class was refused as
+  repeated work, and one fee with two prices because it changes billing.
+- **"Add first month's fees"** puts the student's first billed month (tuition, bus, a quarter that starts in it)
+  in the same table and total. Never a one-off charge.
+
+**Consequences.** Copying a plan to a class or the next session copies the breakup. In the next-session setup
+draft, changing that fee's price drops its breakup, since the parts no longer add up. Long lists pack into two
+or three columns to stay on half an A4. Migrations 0105 and 0106.
