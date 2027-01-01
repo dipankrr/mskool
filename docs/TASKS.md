@@ -21,6 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
+- **Onboarding walk with the owner (2027-01-01)**: problems and ideas found while setting up a new school together, ticked off as they are fixed, in `docs/ONBOARDING-WALK-2027-01-01.md`. The full type check and tests are left for the end of the walk.
 - **No internet and server down (ADR-130)**: built on the phone app and the web desk. Not walked: a real phone, iOS, switching between Wi-Fi and mobile data, the strip with the keyboard open, the web family pages.
 - **Web app as static files (ADR-120)**: built and walked on a local production build (students list and panel, admit, fees in Bangla, sign-in redirects, family page, a school's site and its 404). Open: a check on Vercel itself, publishing from the editor, signing in and out by typing, the enquiry form, Cloudflare. Still heavy: Bangla copy and the database schema in the browser code.
 - **School website (ADR-101)**: `/site` rebuilt (eight templates; the premium one is Skyline, look `grand`; Copybook, look `paper`, added 2026-12-28, typing on the page, autosave, undo, extra pages, publish check), admission enquiries at `/site/enquiries`, `{slug}.mskool.in` routing. Open: the owner's DNS records (`docs/DEPLOYMENT.md`), then a check on a real address; the bell opening an enquiry end to end; a school's own domain name; enquiries on the phone app; a real phone. Demo Trust's site is a sample, offline, with one closed test enquiry.
