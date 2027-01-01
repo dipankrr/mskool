@@ -227,6 +227,7 @@ export function sheetActions(input: {
     update: boolean;
     enrol: boolean;
     enrolUpdate: boolean;
+    leave: boolean;
     collect: boolean;
     statement: boolean;
     idCard: boolean;
@@ -249,7 +250,7 @@ export function sheetActions(input: {
     ["portal", here && can.portal],
     ["slip", here && can.update],
     ["statement", can.statement && billed && (enrolled || gone)],
-    ["leaving", here && enrolled && can.enrolUpdate],
+    ["leaving", here && enrolled && can.leave],
   ];
   return jobs.filter(([, shown]) => shown).map(([key]) => key);
 }

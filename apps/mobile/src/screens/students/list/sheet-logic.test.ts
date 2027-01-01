@@ -198,6 +198,7 @@ describe("sheetActions", () => {
     update: true,
     enrol: true,
     enrolUpdate: true,
+    leave: true,
     collect: true,
     statement: true,
     idCard: true,

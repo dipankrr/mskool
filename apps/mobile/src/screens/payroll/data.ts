@@ -44,7 +44,8 @@ export function usePayScope() {
   const { organizationId, schoolId } = useActiveContext();
   const { has } = usePermissions();
   const { me } = useMe();
-  const isOrgAdmin = me?.memberships.find((m) => m.organization.id === organizationId)?.roleTypes.includes("org_admin") ?? false;
+  const membership = me?.memberships.find((m) => m.organization.id === organizationId);
+  const isOrgAdmin = Boolean(membership?.roleTypes.includes("org_admin") && membership.orgWidePermissions?.includes("payroll:manage"));
   return {
     scope: { organizationId: organizationId ?? "", schoolId: schoolId ?? "" },
     here: Boolean(organizationId && schoolId),

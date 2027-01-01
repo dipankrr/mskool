@@ -120,6 +120,7 @@ export function StudentDetailScreen() {
     update: has("student:update"),
     enrol: has("enrollment:create"),
     enrolUpdate: has("enrollment:update"),
+    leave: has("enrollment:delete"),
     enrolRead: has("enrollment:read"),
     portal: has("portal_access:activate"),
     statement: has("fee_report:read"),
@@ -274,7 +275,7 @@ export function StudentDetailScreen() {
   const graduated = status === "graduated";
   const enrolmentKnown = can.enrolRead && enrollmentsQuery.isSuccess;
   const canPlace = can.enrolUpdate && !left;
-  const leaving = status && can.enrolUpdate ? leavingOptions(status) : [];
+  const leaving = status && can.leave ? leavingOptions(status) : [];
   const fees = data.fees.state === "ready" ? data.fees.data : null;
   const hasFeePlan = fees ? Boolean(fees.feeRecord) : null;
   const classLine = className && sectionName ? `${className} ${sectionName}` : (className ?? null);

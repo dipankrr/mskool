@@ -20,6 +20,7 @@ import {
   actionLabel,
   diffPermissions,
   editLock,
+  isBranchOnly,
   groupCounts,
   orderedActions,
   permissionLabel,
@@ -39,7 +40,9 @@ import {
  */
 export function RoleScreen({ type }: { type: string }) {
   const { organizationId } = useActiveContext();
-  const { has, roleTypes } = usePermissions();
+  const { hasOrgWide, roleTypes } = usePermissions();
+  // The matrix is shared by every branch, so a branch grant is not enough (ADR-136).
+  const mayEdit = hasOrgWide("role_permission:update");
   const orgId = organizationId ?? "";
   const utils = trpc.useUtils();
   const matrix = trpc.role.permissions.useQuery({ organizationId: orgId }, { enabled: Boolean(organizationId) });
@@ -63,7 +66,7 @@ export function RoleScreen({ type }: { type: string }) {
   const [resetting, setResetting] = useState(false);
 
   const lock = editLock(type, roleTypes);
-  const canEdit = has("role_permission:update") && lock === null;
+  const canEdit = mayEdit && lock === null;
   const held = draft ?? current;
   const diff = diffPermissions(current, held);
   const fromDefaults = diffPermissions(current, shipped);
@@ -93,7 +96,15 @@ export function RoleScreen({ type }: { type: string }) {
     );
   }
 
-  const catalog = [...(defaults.data?.catalog ?? [])].sort(
+  // A one-branch role is never offered what changes every branch.
+  const tooWide = new Set(isBranchOnly(type) ? (defaults.data?.orgOnly ?? []) : []);
+  const offered = (defaults.data?.catalog ?? []).map((g) => ({
+    ...g,
+    resources: g.resources
+      .map((r) => ({ ...r, actions: r.actions.filter((a) => !tooWide.has(`${r.resource}:${a}`)) }))
+      .filter((r) => r.actions.length > 0),
+  }));
+  const catalog = [...offered].sort(
     (a, b) => GROUP_ORDER.indexOf(a.category) - GROUP_ORDER.indexOf(b.category),
   );
   const counts = new Map(groupCounts(catalog, held).map((c) => [c.category, c]));
@@ -149,7 +160,7 @@ export function RoleScreen({ type }: { type: string }) {
               : `You're a ${roleLabel(type)} yourself, so you can't change this role. Another Org admin can.`}
           </ThemedText>
         </View>
-      ) : !has("role_permission:update") ? (
+      ) : !mayEdit ? (
         <ThemedText variant="meta" style={styles.readOnly}>
           Only an Org admin can change what a role can do.
         </ThemedText>

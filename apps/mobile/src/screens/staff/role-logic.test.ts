@@ -3,6 +3,7 @@ import {
   editLock,
   givableRoles,
   groupCounts,
+  holdsHere,
   orderedActions,
   permissionLabel,
   roleLabel,
@@ -20,8 +21,19 @@ describe("role logic", () => {
     expect(givableRoles({ canAssign: false, canAssignOrgWide: false })).toEqual([]);
     const branch = givableRoles({ canAssign: true, canAssignOrgWide: false }).map((r) => r.type);
     expect(branch).not.toContain("org_admin");
+    expect(branch).not.toContain("school_admin");
+    expect(branch).toContain("front_desk");
     expect(branch).toContain("principal");
-    expect(givableRoles({ canAssign: true, canAssignOrgWide: true }).map((r) => r.type)).toContain("org_admin");
+    expect(givableRoles({ canAssign: true, canAssignOrgWide: true }).map((r) => r.type)).toEqual(
+      expect.arrayContaining(["org_admin", "school_admin"]),
+    );
+  });
+
+  it("counts a role as held only where it applies, so a second branch can be given", () => {
+    const held = [{ roleType: "school_admin", scopeType: "school", scopeId: "b1" }, { roleType: "accountant", scopeType: "org", scopeId: "o" }];
+    expect(holdsHere(held, "school_admin", "b1")).toBe(true);
+    expect(holdsHere(held, "school_admin", "b2")).toBe(false);
+    expect(holdsHere(held, "accountant", "b2")).toBe(true);
   });
 
   it("names roles and permissions in plain words", () => {

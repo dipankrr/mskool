@@ -9,9 +9,11 @@ import type { AppIconName } from "../../components/app-icon";
 
 export type OfficeRole =
   | "org_admin"
+  | "school_admin"
   | "principal"
   | "vice_principal"
   | "accountant"
+  | "front_desk"
   | "librarian"
   | "staff_coordinator";
 
@@ -30,9 +32,11 @@ export type RoleMeta = {
 export const OFFICE_ROLES: readonly RoleMeta[] = [
   { type: "principal", label: "Principal", short: "Runs the branch", title: "Principal", icon: "star", bg: "#E6EEFF", fg: "#2556D9" },
   { type: "vice_principal", label: "Vice principal", short: "Helps run it", title: "Vice Principal", icon: "shield", bg: "#E6EEFF", fg: "#2556D9" },
+  { type: "front_desk", label: "Front desk", short: "Admissions and families", title: "Front Desk", icon: "call", bg: "#E2F4FA", fg: "#0B7090" },
   { type: "accountant", label: "Accountant", short: "Fees and receipts", title: "Accountant", icon: "fees", bg: "#FFF1DE", fg: "#B54708" },
   { type: "librarian", label: "Librarian", short: "Library", title: "Librarian", icon: "reading", bg: "#EFEAFE", fg: "#6440D8" },
   { type: "staff_coordinator", label: "Coordinator", short: "Staff records", title: "Coordinator", icon: "students", bg: "#E3F5F2", fg: "#0E8274" },
+  { type: "school_admin", label: "School admin", short: "Everything in one branch", title: "School Admin", icon: "school", bg: "#E4E7EC", fg: "#101828" },
   { type: "org_admin", label: "Org admin", short: "Everything, every branch", title: "", icon: "globe", bg: "#101828", fg: "#FFFFFF" },
 ];
 
@@ -49,7 +53,19 @@ export function roleLabel(type: string): string {
 }
 
 /** Org admin is always given for the whole organisation. */
-export const isOrgOnly = (type: OfficeRole) => type === "org_admin";
+export const isOrgOnly = (type: string) => type === "org_admin";
+
+/** School admin is always given for one branch (ADR-136). */
+export const isBranchOnly = (type: string) => type === "school_admin";
+
+/** Roles only someone who gives roles for every branch may give, change or take away (ADR-136). */
+export const isAdminRole = (type: string) => type === "org_admin" || type === "school_admin";
+
+type HeldRole = { roleType: string; scopeType: string; scopeId: string };
+
+/** Is this role already theirs here: at this branch, or for every branch? */
+export const holdsHere = (held: readonly HeldRole[], type: string, branchId: string | null) =>
+  held.some((r) => r.roleType === type && (r.scopeType === "org" || r.scopeId === branchId));
 
 /** The job title to fill from the picks: the first office role's title. */
 export function titleFromPicks(picks: readonly OfficeRole[]): string {
@@ -62,7 +78,7 @@ export function titleFromPicks(picks: readonly OfficeRole[]): string {
 /** The office roles this person may give in the add form and the sheet. */
 export function givableRoles(opts: { canAssign: boolean; canAssignOrgWide: boolean }): RoleMeta[] {
   if (!opts.canAssign) return [];
-  return OFFICE_ROLES.filter((r) => !isOrgOnly(r.type) || opts.canAssignOrgWide);
+  return OFFICE_ROLES.filter((r) => !isAdminRole(r.type) || opts.canAssignOrgWide);
 }
 
 // ── Permissions in plain words ─────────────────────────────────────────────
@@ -145,6 +161,7 @@ const ACTION_OVERRIDES: Record<string, string> = {
   "fee_refund:create": "Refund",
   "homework:create": "Give",
   "staff:delete": "Mark as left",
+  "enrollment:delete": "Mark as left",
 };
 
 export const resourceLabel = (resource: string) => RESOURCE_LABELS[resource] ?? resource.replace(/_/g, " ");

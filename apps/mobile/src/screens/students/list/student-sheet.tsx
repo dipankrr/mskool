@@ -399,6 +399,7 @@ export function StudentSheet({
       update: canUpdate,
       enrol: has("enrollment:create"),
       enrolUpdate: canPlace,
+      leave: has("enrollment:delete"),
       collect: has("fee_payment:create"),
       statement: has("fee_report:read"),
       idCard: has("id_card:print"),

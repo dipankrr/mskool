@@ -15,7 +15,7 @@ import { thrownMessage } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
-import { givableRoles, isOrgOnly, roleLabel, roleMeta } from "./role-logic";
+import { givableRoles, holdsHere, isAdminRole, isBranchOnly, isOrgOnly, roleLabel, roleMeta } from "./role-logic";
 import type { OfficeRole } from "./role-logic";
 
 type StaffRole = {
@@ -23,6 +23,7 @@ type StaffRole = {
   waiting: boolean;
   roleType: string;
   scopeType: string;
+  scopeId: string;
   scopeLabel: string;
   expiresAt: string | null;
 };
@@ -45,7 +46,7 @@ export function StaffRolesCard({
   current: boolean;
 }) {
   const { organizationId } = useActiveContext();
-  const { has } = usePermissions();
+  const { has, hasOrgWide } = usePermissions();
   const roles = trpc.role.forStaff.useQuery(
     { organizationId: organizationId ?? "", staffId },
     { enabled: Boolean(organizationId) && has("role_assignment:read") },
@@ -54,7 +55,9 @@ export function StaffRolesCard({
   const [taking, setTaking] = useState<StaffRole | null>(null);
   if (!has("role_assignment:read")) return null;
   const canGive = has("role_assignment:assign") && current;
-  const canTake = has("role_assignment:revoke");
+  // An admin role is taken away by an Org admin only (ADR-136).
+  const canTake = (role: StaffRole) =>
+    has("role_assignment:revoke") && (!isAdminRole(role.roleType) || hasOrgWide("role_assignment:assign"));
   const list = roles.data ?? [];
 
   return (
@@ -91,7 +94,7 @@ export function StaffRolesCard({
                 key={role.id}
                 accessibilityRole="button"
                 accessibilityLabel={`${roleLabel(role.roleType)}, ${role.scopeLabel}${role.waiting ? ", starts when they join" : ""}`}
-                disabled={!canTake}
+                disabled={!canTake(role)}
                 onPress={() => setTaking(role)}
                 style={({ pressed }) => [styles.row, i > 0 ? styles.line : null, pressed ? styles.pressed : null]}
                 testID={`role-row-${role.roleType}`}
@@ -122,7 +125,7 @@ export function StaffRolesCard({
         <GiveRoleSheet
           staffId={staffId}
           firstName={firstName}
-          held={list.map((r) => r.roleType)}
+          held={list}
           onClose={() => setGiving(false)}
         />
       ) : null}
@@ -142,7 +145,7 @@ export function GiveRoleSheet({
 }: {
   staffId: string;
   firstName: string;
-  held: string[];
+  held: StaffRole[];
   onClose: () => void;
 }) {
   const { organizationId, schoolId } = useActiveContext();
@@ -152,11 +155,11 @@ export function GiveRoleSheet({
   const give = trpc.role.assignStaff.useMutation();
   const orgWide = hasOrgWide("role_assignment:assign");
   const options = givableRoles({ canAssign: has("role_assignment:assign"), canAssignOrgWide: orgWide });
-  const [pick, setPick] = useState<OfficeRole | null>(options.find((o) => !held.includes(o.type))?.type ?? null);
+  const [pick, setPick] = useState<OfficeRole | null>(options.find((o) => !holdsHere(held, o.type, schoolId))?.type ?? null);
   const [where, setWhere] = useState<"school" | "org">("school");
   const [until, setUntil] = useState<string | null>(null);
   const today = new Date().toISOString().slice(0, 10);
-  const scope = pick && isOrgOnly(pick) ? "org" : where;
+  const scope = pick && isOrgOnly(pick) ? "org" : pick && isBranchOnly(pick) ? "school" : where;
 
   async function save() {
     if (!organizationId || !schoolId || !pick) return;
@@ -194,7 +197,7 @@ export function GiveRoleSheet({
       </ThemedText>
       <View style={styles.card}>
         {options.map((option, i) => {
-          const has = held.includes(option.type);
+          const has = holdsHere(held, option.type, schoolId);
           const on = pick === option.type;
           return (
             <Pressable
@@ -212,6 +215,7 @@ export function GiveRoleSheet({
               <View style={styles.grow}>
                 <ThemedText variant="bodyStrong">{option.label}</ThemedText>
                 {isOrgOnly(option.type) ? <ThemedText variant="meta">Always every branch</ThemedText> : null}
+                {isBranchOnly(option.type) ? <ThemedText variant="meta">{`Everything in ${branchName ?? "this branch"}`}</ThemedText> : null}
               </View>
               {has ? (
                 <ThemedText variant="meta">Has it</ThemedText>
@@ -222,7 +226,7 @@ export function GiveRoleSheet({
           );
         })}
       </View>
-      {orgWide && pick && !isOrgOnly(pick) ? (
+      {orgWide && pick && !isOrgOnly(pick) && !isBranchOnly(pick) ? (
         <View style={styles.gap}>
           <SegmentBar
             label="Where"

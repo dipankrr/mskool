@@ -10,6 +10,7 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
+import { useMe } from "../../hooks/use-me";
 import { usePermissions } from "../../hooks/use-permissions";
 import { thrownMessage } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
@@ -18,6 +19,7 @@ import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { PhotoSourceSheet } from "../students/student-photo";
 import { InviteSheet } from "./invite-sheet";
+import { isAdminRole } from "./role-logic";
 import { StaffRolesCard } from "./staff-roles";
 import { BringBackSheet, MoveSheet, StatusSheet, statusText } from "./staff-status";
 import type { WorkStatus } from "./staff-status";
@@ -36,7 +38,8 @@ import { sectionLabel } from "./teaching-logic";
  */
 export function StaffProfileScreen({ id }: { id: string }) {
   const { organizationId, schoolId, academicYear, branches } = useActiveContext();
-  const { has } = usePermissions();
+  const { has, hasOrgWide } = usePermissions();
+  const { me } = useMe();
   const orgId = organizationId ?? "";
   const row = trpc.staff.byId.useQuery({ organizationId: orgId, id }, { enabled: Boolean(organizationId) });
   const overview = trpc.assignment.overview.useQuery(
@@ -53,6 +56,14 @@ export function StaffProfileScreen({ id }: { id: string }) {
   const removePhoto = trpc.staff.removePhoto.useMutation();
   const [backOpen, setBackOpen] = useState(false);
   const canEdit = has("staff:update");
+  // An admin's sign-in is changed by an Org admin only; the server refuses it
+  // too (ADR-136). Their own is theirs.
+  const roles = trpc.role.forStaff.useQuery(
+    { organizationId: orgId, staffId: id },
+    { enabled: Boolean(organizationId) && has("role_assignment:read") },
+  );
+  const isAdmin = (roles.data ?? []).some((r) => isAdminRole(r.roleType) && (!r.expiresAt || r.expiresAt > new Date().toISOString()));
+  const signInLocked = isAdmin && !hasOrgWide("role_assignment:assign") && row.data?.userId !== me?.user.id;
 
   if (row.isPending) {
     return (
@@ -207,7 +218,7 @@ export function StaffProfileScreen({ id }: { id: string }) {
           icon="key"
           label={data.joinState === "joined" ? "New code" : "Invite"}
           onPress={() => setInvite(true)}
-          disabled={!canEdit || !(data.status === "active" || data.status === "on_leave")}
+          disabled={!canEdit || signInLocked || !(data.status === "active" || data.status === "on_leave")}
         />
       </View>
 
@@ -263,7 +274,7 @@ export function StaffProfileScreen({ id }: { id: string }) {
       <StaffRolesCard staffId={id} firstName={data.firstName} current={current} />
 
       <View style={[styles.card, styles.more]}>
-        {current && (has("staff:update") || has("staff:delete")) ? (
+        {current && !signInLocked && (has("staff:update") || has("staff:delete")) ? (
           <MoreRow
             icon="person"
             title="Status"
@@ -281,7 +292,7 @@ export function StaffProfileScreen({ id }: { id: string }) {
             testID="profile-history"
           />
         ) : null}
-        {current && canEdit && branches.length > 1 ? (
+        {current && canEdit && !signInLocked && branches.length > 1 ? (
           <MoreRow
             icon="swap"
             title="Move to another branch"
