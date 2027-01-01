@@ -5,6 +5,7 @@ import type { FeesCopyEn } from "./copy";
 /** Bangla Fees desk strings. Wording rules: docs/design/web/bangla-copy.md. */
 export const feesCopyBn: Translation<FeesCopyEn> = {
   common: {
+    noAccess: "এই পেজ দেখার অ্যাকসেস আপনার নেই।",
     cancel: "ক্যানসেল",
     keep: "থাক",
     back: "পিছনে",

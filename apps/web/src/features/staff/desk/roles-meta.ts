@@ -14,9 +14,11 @@ import { roleWordsBn } from "./roles-meta.bn";
 
 const roleWordsEn = {
   roles: {
+    school_admin: { label: "School admin", short: "Everything in one branch" },
     principal: { label: "Principal", short: "Runs the branch" },
     vice_principal: { label: "Vice principal", short: "Helps run it" },
     accountant: { label: "Accountant", short: "Fees and receipts" },
+    front_desk: { label: "Front desk", short: "Admissions and families" },
     librarian: { label: "Librarian", short: "Library" },
     staff_coordinator: { label: "Coordinator", short: "Staff records" },
     org_admin: { label: "Org admin", short: "Everything, every branch" },
@@ -98,6 +100,7 @@ const roleWordsEn = {
     "fee_refund:create": "Refund",
     "homework:create": "Give",
     "staff:delete": "Mark as left",
+    "enrollment:delete": "Mark as left",
     "staff_attendance:mark": "Mark and record leave",
     "staff_attendance:manage": "Calendar and settings",
   } as Record<string, string>,
@@ -105,7 +108,7 @@ const roleWordsEn = {
 export type RoleWordsEn = typeof roleWordsEn;
 const W = pickCopy(roleWordsEn, roleWordsBn);
 
-export type OfficeRole = "org_admin" | "principal" | "vice_principal" | "accountant" | "librarian" | "staff_coordinator";
+export type OfficeRole = "org_admin" | "school_admin" | "principal" | "vice_principal" | "accountant" | "front_desk" | "librarian" | "staff_coordinator";
 
 export type RoleMeta = {
   type: OfficeRole;
@@ -122,9 +125,11 @@ export type RoleMeta = {
 export const OFFICE_ROLES: readonly RoleMeta[] = [
   { type: "principal", label: W.roles.principal.label, short: W.roles.principal.short, title: "Principal", bg: "#E6EEFF", fg: "#2556D9" },
   { type: "vice_principal", label: W.roles.vice_principal.label, short: W.roles.vice_principal.short, title: "Vice Principal", bg: "#E6EEFF", fg: "#2556D9" },
+  { type: "front_desk", label: W.roles.front_desk.label, short: W.roles.front_desk.short, title: "Front Desk", bg: "#E2F4FA", fg: "#0B7090" },
   { type: "accountant", label: W.roles.accountant.label, short: W.roles.accountant.short, title: "Accountant", bg: "#FFF1DE", fg: "#B54708" },
   { type: "librarian", label: W.roles.librarian.label, short: W.roles.librarian.short, title: "Librarian", bg: "#EFEAFE", fg: "#6440D8" },
   { type: "staff_coordinator", label: W.roles.staff_coordinator.label, short: W.roles.staff_coordinator.short, title: "Coordinator", bg: "#E3F5F2", fg: "#0E8274" },
+  { type: "school_admin", label: W.roles.school_admin.label, short: W.roles.school_admin.short, title: "School Admin", bg: "#E4E7EC", fg: "#101828" },
   { type: "org_admin", label: W.roles.org_admin.label, short: W.roles.org_admin.short, title: "", bg: "#101828", fg: "#FFFFFF" },
 ];
 
@@ -151,10 +156,22 @@ export function roleInitials(type: string): string {
 /** Org admin is always given for the whole organisation. */
 export const isOrgOnly = (type: string) => type === "org_admin";
 
+/** School admin is always given for one branch (ADR-136). */
+export const isBranchOnly = (type: string) => type === "school_admin";
+
+/** Roles only someone who gives roles for every branch may give, change or take away (ADR-136). */
+export const isAdminRole = (type: string) => type === "org_admin" || type === "school_admin";
+
+type HeldRole = { roleType: string; scopeType: string; scopeId: string };
+
+/** Is this role already theirs here: at this branch, or for every branch? */
+export const holdsHere = (held: readonly HeldRole[], type: string, branchId: string | null) =>
+  held.some((r) => r.roleType === type && (r.scopeType === "org" || r.scopeId === branchId));
+
 /** The office roles this person may give. */
 export function givableRoles(opts: { canAssign: boolean; canAssignOrgWide: boolean }): RoleMeta[] {
   if (!opts.canAssign) return [];
-  return OFFICE_ROLES.filter((r) => !isOrgOnly(r.type) || opts.canAssignOrgWide);
+  return OFFICE_ROLES.filter((r) => !isAdminRole(r.type) || opts.canAssignOrgWide);
 }
 
 // ── Permissions in plain words ─────────────────────────────────────────────

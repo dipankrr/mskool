@@ -22,6 +22,7 @@ import {
   actionLabel,
   diffPermissions,
   editLock,
+  isBranchOnly,
   orderedActions,
   permissionLabel,
   resourceLabel,
@@ -43,7 +44,8 @@ const ORDER: readonly string[] = [...OFFICE_ROLES.map((r) => r.type).filter((t) 
 export function RolesPage({ roleType }: { roleType?: string }) {
   const { has, membership, orgScopeArgs } = useActiveContext();
   const canRead = has("role_permission:read");
-  const canEdit = has("role_permission:update");
+  // The matrix is shared by every branch, so a branch grant is not enough (ADR-136).
+  const canEdit = membership.orgWidePermissions.includes("role_permission:update");
   const args = orgScopeArgs();
   const matrix = trpc.role.permissions.useQuery(args, { enabled: canRead, staleTime: 5 * 60_000 });
   const holders = trpc.role.holders.useQuery(args, { enabled: canRead, staleTime: 60_000 });
@@ -99,7 +101,15 @@ export function RolesPage({ roleType }: { roleType?: string }) {
   const counts = new Map<string, number>();
   for (const h of holders.data ?? []) counts.set(h.roleType, (counts.get(h.roleType) ?? 0) + 1);
   const people = (holders.data ?? []).filter((h) => h.roleType === open);
-  const catalog = [...(defaults.data?.catalog ?? [])].sort((a, b) => GROUP_ORDER.indexOf(a.category) - GROUP_ORDER.indexOf(b.category));
+  // A one-branch role is never offered what changes every branch.
+  const tooWide = new Set(isBranchOnly(open) ? (defaults.data?.orgOnly ?? []) : []);
+  const offered = (defaults.data?.catalog ?? []).map((g) => ({
+    ...g,
+    resources: g.resources
+      .map((r) => ({ ...r, actions: r.actions.filter((a) => !tooWide.has(`${r.resource}:${a}`)) }))
+      .filter((r) => r.actions.length > 0),
+  }));
+  const catalog = [...offered].sort((a, b) => GROUP_ORDER.indexOf(a.category) - GROUP_ORDER.indexOf(b.category));
   const allPerms = catalog.flatMap((g) => g.resources.flatMap((r) => r.actions.map((a) => `${r.resource}:${a}`)));
   const changedFromStandard = defaults.data ? allPerms.filter((p) => held.has(p) !== standard.has(p)).length : 0;
   const meta = roleMeta(open);

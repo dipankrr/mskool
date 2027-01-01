@@ -24,7 +24,7 @@ import {
   type StaffOne,
   type StaffRole,
 } from "./data";
-import { givableRoles, isOrgOnly, roleLabel, type OfficeRole } from "./roles-meta";
+import { givableRoles, holdsHere, isBranchOnly, isOrgOnly, roleLabel, type OfficeRole } from "./roles-meta";
 import { DeskDialog, Field, StaffFace, Switch, Tick, btn, downloadText, inputClass } from "./ui";
 
 export { ConfirmDialog };
@@ -827,18 +827,19 @@ export function MoveDialog({ person, onClose }: { person: Person; onClose: () =>
 
 // ── Roles ──────────────────────────────────────────────────────────────────
 
-export function GiveRoleDialog({ person, held, onClose }: { person: Person; held: readonly string[]; onClose: () => void }) {
+export function GiveRoleDialog({ person, held, onClose }: { person: Person; held: readonly StaffRole[]; onClose: () => void }) {
   const { organizationId, schoolId, has, membership, schools } = useActiveContext();
   const refresh = useRefreshStaff();
   const give = trpc.role.assignStaff.useMutation();
   const orgWide = membership.orgWidePermissions.includes("role_assignment:assign");
   const options = givableRoles({ canAssign: has("role_assignment:assign"), canAssignOrgWide: orgWide });
-  const [pick, setPick] = useState<OfficeRole | null>(options.find((o) => !held.includes(o.type))?.type ?? null);
+  const branchId = schoolId ?? person.schoolId;
+  const [pick, setPick] = useState<OfficeRole | null>(options.find((o) => !holdsHere(held, o.type, branchId))?.type ?? null);
   const [where, setWhere] = useState<"school" | "org">("school");
   const [until, setUntil] = useState("");
   const [busy, setBusy] = useState(false);
-  const branch = schools.find((s) => s.id === (schoolId ?? person.schoolId))?.name ?? "";
-  const scope = pick && isOrgOnly(pick) ? "org" : where;
+  const branch = schools.find((s) => s.id === branchId)?.name ?? "";
+  const scope = pick && isOrgOnly(pick) ? "org" : pick && isBranchOnly(pick) ? "school" : where;
 
   return (
     <DeskDialog
@@ -855,7 +856,7 @@ export function GiveRoleDialog({ person, held, onClose }: { person: Person; held
           await give.mutateAsync({
             organizationId,
             schoolId: schoolId ?? undefined,
-            id: scope === "org" ? organizationId : (schoolId ?? person.schoolId),
+            id: scope === "org" ? organizationId : branchId,
             staffId: person.id,
             roleType: pick,
             scopeType: scope,
@@ -877,7 +878,7 @@ export function GiveRoleDialog({ person, held, onClose }: { person: Person; held
         <Field label={c.give.role}>
           <div className="grid grid-cols-2 gap-1.5">
             {options.map((r) => {
-              const has = held.includes(r.type);
+              const has = holdsHere(held, r.type, branchId);
               return (
                 <button
                   key={r.type}
@@ -902,12 +903,17 @@ export function GiveRoleDialog({ person, held, onClose }: { person: Person; held
           </div>
         </Field>
       )}
-      {pick && !isOrgOnly(pick) && orgWide ? (
+      {pick && !isOrgOnly(pick) && !isBranchOnly(pick) && orgWide ? (
         <Field label={c.give.where}>
           <select className={inputClass} value={where} onChange={(e) => setWhere(e.target.value as "school" | "org")}>
             <option value="school">{branch}</option>
             <option value="org">{c.give.allBranches}</option>
           </select>
+        </Field>
+      ) : null}
+      {pick && isBranchOnly(pick) && schools.length > 1 ? (
+        <Field label={c.give.where}>
+          <p className="text-[13.5px]">{branch}</p>
         </Field>
       ) : null}
       <Field label={c.give.until} hint={c.give.untilHint}>

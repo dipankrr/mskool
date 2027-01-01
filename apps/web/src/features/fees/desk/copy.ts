@@ -6,6 +6,7 @@ import { feesCopyBn } from "./copy.bn";
 
 export const feesCopyEn = {
   common: {
+    noAccess: "You don't have access to this page.",
     cancel: "Cancel",
     /** The way out of a dialog whose own button already says Cancel. */
     keep: "Keep it",

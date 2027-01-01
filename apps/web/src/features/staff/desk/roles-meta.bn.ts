@@ -5,9 +5,11 @@ import type { RoleWordsEn } from "./roles-meta";
 /** Bangla role and permission names. Wording rules: docs/design/web/bangla-copy.md. */
 export const roleWordsBn: Translation<RoleWordsEn> = {
   roles: {
+    school_admin: { label: "স্কুল অ্যাডমিন", short: "একটা ব্রাঞ্চের সব কিছু" },
     principal: { label: "প্রিন্সিপাল", short: "ব্রাঞ্চ চালান" },
     vice_principal: { label: "ভাইস প্রিন্সিপাল", short: "চালাতে সাহায্য করেন" },
     accountant: { label: "অ্যাকাউন্ট্যান্ট", short: "ফি আর রসিদ" },
+    front_desk: { label: "ফ্রন্ট ডেস্ক", short: "ভর্তি আর পেরেন্ট" },
     librarian: { label: "লাইব্রেরিয়ান", short: "লাইব্রেরি" },
     staff_coordinator: { label: "কো-অর্ডিনেটর", short: "স্টাফের রেকর্ড" },
     org_admin: { label: "অর্গ অ্যাডমিন", short: "সব কিছু, সব ব্রাঞ্চ" },
@@ -89,6 +91,7 @@ export const roleWordsBn: Translation<RoleWordsEn> = {
     "fee_refund:create": "রিফান্ড",
     "homework:create": "দেওয়া",
     "staff:delete": "ছেড়ে গেছেন মার্ক",
+    "enrollment:delete": "ছেড়ে গেছে মার্ক",
     "staff_attendance:mark": "হাজিরা আর ছুটি লেখা",
     "staff_attendance:manage": "ক্যালেন্ডার আর সেটিংস",
   },

@@ -45,7 +45,7 @@ export const lineMoney = (amount: string) => rupeesOf(signed(amount));
 /** The branch every payroll call names, and what this person may do in it. */
 export function usePayrollScope() {
   const { organizationId, schoolId, schools, membership, has } = useActiveContext();
-  const isOrgAdmin = membership.roleTypes.includes("org_admin");
+  const isOrgAdmin = membership.roleTypes.includes("org_admin") && membership.orgWidePermissions.includes("payroll:manage");
   return {
     scope: { organizationId, schoolId: schoolId ?? "" },
     isOrgAdmin,

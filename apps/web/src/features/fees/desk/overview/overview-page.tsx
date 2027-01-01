@@ -70,14 +70,16 @@ export function OverviewPage() {
   const today = todayIso();
 
   // C opens the counter.
+  const canCollect = has("fee_payment:create");
   useEffect(() => {
+    if (!canCollect) return;
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable]");
       if (!typing && !e.ctrlKey && !e.metaKey && (e.key === "c" || e.key === "C")) router.push("/fees/collect");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
+  }, [router, canCollect]);
 
   const print = async (which: "defaulters" | "dayBook" | "cheques", paper?: ThermalPaper) => {
     setPrinting(which);

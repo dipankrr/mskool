@@ -687,6 +687,14 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
     "ফাইনাল করার মতো কারও বেতন নেই।",
   "An advance this month took back from was closed after it, so it has to stay as it is. Put it right in the next month.":
     "এই মাসে যে অ্যাডভান্স থেকে কাটা হয়েছিল তা পরে বন্ধ হয়েছে, তাই এটা যেমন আছে তেমনই থাকবে। পরের মাসে ঠিক করুন।",
+  "This role is given for one branch. Pick a branch.":
+    "এই রোল একটা ব্রাঞ্চের জন্য। একটা ব্রাঞ্চ বাছুন।",
+  "This role is for one branch, so it can't be given something that changes every branch.":
+    "এই রোল একটা ব্রাঞ্চের জন্য, তাই সব ব্রাঞ্চ বদলে যায় এমন কিছু একে দেওয়া যায় না।",
+  "Only an Org admin can give, change or take away this role.":
+    "এই রোল শুধু অর্গ অ্যাডমিন দিতে, বদলাতে বা সরাতে পারেন।",
+  "They are an Org admin or School admin. Only an Org admin can change this.":
+    "উনি অর্গ অ্যাডমিন বা স্কুল অ্যাডমিন। এটা শুধু অর্গ অ্যাডমিন বদলাতে পারেন।",
   "You can't change your own pay. Ask the org admin.":
     "নিজের বেতন নিজে বদলানো যায় না। ট্রাস্ট অ্যাডমিনকে বলুন।",
   "Payroll isn't set up in this branch yet.":

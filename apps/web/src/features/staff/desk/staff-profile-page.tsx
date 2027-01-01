@@ -25,7 +25,7 @@ import {
   StatusDialog,
   TakeRoleDialog,
 } from "./dialogs";
-import { roleLabel, roleMeta } from "./roles-meta";
+import { isAdminRole, roleLabel, roleMeta } from "./roles-meta";
 import { AppTag, Card, CardHead, NoAccess, RowMenu, Skeleton, StaffFace, StatusTag, Tag, btn } from "./ui";
 
 type Dialog =
@@ -46,7 +46,7 @@ type Dialog =
  */
 export function StaffProfilePage({ staffId }: { staffId: string }) {
   const router = useRouter();
-  const { organizationId, schoolId, schools, has, activeSession } = useActiveContext();
+  const { organizationId, schoolId, schools, has, activeSession, membership, me } = useActiveContext();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const person = trpc.staff.byId.useQuery({ organizationId, schoolId: schoolId ?? undefined, id: staffId }, { staleTime: 30_000, retry: false });
   const canRoles = has("role_assignment:read");
@@ -84,7 +84,12 @@ export function StaffProfilePage({ staffId }: { staffId: string }) {
   const branch = schools.find((s) => s.id === p.schoolId)?.name ?? "";
   const canEdit = has("staff:update");
   const canDelete = has("staff:delete");
-  const held = (roles.data ?? []).map((r) => r.roleType);
+  // An admin's sign-in and roles are changed by an Org admin only; the server
+  // refuses it too (ADR-136). Their own sign-in is theirs.
+  const orgWide = membership.orgWidePermissions.includes("role_assignment:assign");
+  const isAdmin = (roles.data ?? []).some((r) => isAdminRole(r.roleType) && (!r.expiresAt || r.expiresAt > new Date().toISOString()));
+  const signInLocked = isAdmin && !orgWide && p.userId !== me.user.id;
+  const mayChangeRole = (r: StaffRole) => orgWide || !isAdminRole(r.roleType);
 
   return (
     <div className="pb-16">
@@ -117,12 +122,12 @@ export function StaffProfilePage({ staffId }: { staffId: string }) {
                   {c.profile.edit}
                 </button>
               ) : null}
-              {canEdit || canDelete ? (
+              {(canEdit || canDelete) && !signInLocked ? (
                 <button type="button" className={btn.sec} onClick={() => setDialog({ kind: "status" })}>
                   {c.profile.changeStatus}
                 </button>
               ) : null}
-              {canEdit && p.joinState !== "joined" ? (
+              {canEdit && !signInLocked && p.joinState !== "joined" ? (
                 <button type="button" className={btn.pri} onClick={() => setDialog({ kind: "invite" })}>
                   <KeyRoundIcon />
                   {c.profile.invite}
@@ -130,10 +135,10 @@ export function StaffProfilePage({ staffId }: { staffId: string }) {
               ) : null}
               <RowMenu
                 items={[
-                  canEdit && p.joinState === "joined" ? { label: c.profile.newCode, onClick: () => setDialog({ kind: "invite" }) } : null,
-                  canEdit && schools.length > 1 ? { label: c.profile.move, onClick: () => setDialog({ kind: "move" }) } : null,
-                  canDelete ? "sep" : null,
-                  canDelete ? { label: c.profile.markLeft, danger: true, onClick: () => setDialog({ kind: "leave" }) } : null,
+                  canEdit && !signInLocked && p.joinState === "joined" ? { label: c.profile.newCode, onClick: () => setDialog({ kind: "invite" }) } : null,
+                  canEdit && !signInLocked && schools.length > 1 ? { label: c.profile.move, onClick: () => setDialog({ kind: "move" }) } : null,
+                  canDelete && !signInLocked ? "sep" : null,
+                  canDelete && !signInLocked ? { label: c.profile.markLeft, danger: true, onClick: () => setDialog({ kind: "leave" }) } : null,
                 ]}
               />
             </>
@@ -149,7 +154,7 @@ export function StaffProfilePage({ staffId }: { staffId: string }) {
           <DetailsCard person={p} />
         </div>
         <div className="grid gap-4">
-          {left ? null : <AppCard person={p} canEdit={canEdit} onInvite={() => setDialog({ kind: "invite" })} />}
+          {left ? null : <AppCard person={p} canEdit={canEdit && !signInLocked} onInvite={() => setDialog({ kind: "invite" })} />}
           {canRoles ? (
             <RolesCard
               roles={roles.data}
@@ -157,6 +162,7 @@ export function StaffProfilePage({ staffId }: { staffId: string }) {
               left={left}
               onGive={has("role_assignment:assign") ? () => setDialog({ kind: "give" }) : undefined}
               onTake={has("role_assignment:revoke") ? (role) => setDialog({ kind: "take", role }) : undefined}
+              mayChange={mayChangeRole}
               onExtend={has("role_assignment:assign") ? (role) => setDialog({ kind: "extend", role }) : undefined}
             />
           ) : null}
@@ -170,7 +176,7 @@ export function StaffProfilePage({ staffId }: { staffId: string }) {
       {dialog?.kind === "leave" ? <LeaveDialog person={p} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "back" ? <BringBackDialog person={p} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "move" ? <MoveDialog person={p} onClose={() => { setDialog(null); router.refresh(); }} /> : null}
-      {dialog?.kind === "give" ? <GiveRoleDialog person={p} held={held} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "give" ? <GiveRoleDialog person={p} held={roles.data ?? []} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "take" ? <TakeRoleDialog person={p} role={dialog.role} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "extend" ? <ExtendRoleDialog role={dialog.role} onClose={() => setDialog(null)} /> : null}
     </div>
@@ -406,6 +412,7 @@ function RolesCard({
   onGive,
   onTake,
   onExtend,
+  mayChange,
 }: {
   roles: StaffRole[] | undefined;
   loading: boolean;
@@ -413,6 +420,7 @@ function RolesCard({
   onGive?: () => void;
   onTake?: (role: StaffRole) => void;
   onExtend?: (role: StaffRole) => void;
+  mayChange: (role: StaffRole) => boolean;
 }) {
   const now = new Date().toISOString();
   return (
@@ -453,8 +461,8 @@ function RolesCard({
                 <RowMenu
                   className="opacity-0 group-hover:opacity-100 data-[popup-open]:opacity-100"
                   items={[
-                    onExtend && !r.waiting ? { label: c.profile.changeEnd, onClick: () => onExtend(r) } : null,
-                    onTake ? { label: r.waiting ? c.profile.cancelWaiting : c.profile.takeAway, danger: true, onClick: () => onTake(r) } : null,
+                    onExtend && !r.waiting && mayChange(r) ? { label: c.profile.changeEnd, onClick: () => onExtend(r) } : null,
+                    onTake && mayChange(r) ? { label: r.waiting ? c.profile.cancelWaiting : c.profile.takeAway, danger: true, onClick: () => onTake(r) } : null,
                   ]}
                 />
               </div>

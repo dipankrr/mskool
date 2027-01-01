@@ -220,12 +220,13 @@ function Profile({ record, data }: { record: StudentRecord; data: ProfileData })
   const inactive = record.status !== "active";
   const name = fullName(record);
   const studentId = record.id;
-  const collectHref = `/fees/collect?studentId=${studentId}`;
+  const collectHref = `/fees/collect?student=${studentId}`;
 
   const can = {
     edit: has("student:update"),
     enrol: has("enrollment:create"),
     place: has("enrollment:update"),
+    leave: has("enrollment:delete"),
     collect: has("fee_payment:create"),
     statement: has("fee_report:read"),
     // Slips are branch office work (ADR-083): a class or section grant is refused.
@@ -595,7 +596,7 @@ function Header({
                   {c.actions.roll}
                 </DropdownMenuItem>
               ) : null}
-              {!left && !inactive ? (
+              {!left && !inactive && can.leave ? (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem variant="destructive" onClick={() => onDialog("leave")}>
