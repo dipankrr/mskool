@@ -11,7 +11,7 @@ import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { DayBookPaper, type DayPaper } from "./day-book-paper";
+import { RollPaperPick, type RollPaper } from "./roll-paper";
 import { PrintSheet } from "./print-sheet";
 
 const words = feesCopy.print;
@@ -62,7 +62,7 @@ export function FeesPrintSheet({
   const [sectionId, setSectionId] = useState(initialSectionId ?? "");
   const [perPage, setPerPage] = useState<PerPage>("2");
   const today = todayIso();
-  const [dayPaper, setDayPaper] = useState<DayPaper>("a4");
+  const [dayPaper, setDayPaper] = useState<RollPaper>("a4");
   const [date, setDate] = useState(today > sessionEnd ? sessionEnd : today);
 
   const classSections = sections.filter((row) => row.classId === classId);
@@ -244,7 +244,7 @@ export function FeesPrintSheet({
               maximumDate={today < sessionEnd ? today : sessionEnd}
               testID="fees-print-date"
             />
-            <DayBookPaper value={dayPaper} onChange={setDayPaper} testID="fees-print-day-paper" />
+            <RollPaperPick help={feesCopy.print.dayPaperHelp} value={dayPaper} onChange={setDayPaper} testID="fees-print-day-paper" />
           </>
         ) : null}
       </View>

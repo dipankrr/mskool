@@ -8,13 +8,14 @@ import { Notice } from "../../../components/notice";
 import { toCsv } from "../../../lib/csv";
 import { toFriendlyError } from "../../../lib/errors";
 import { feesBooksCopy } from "../../../lib/fees-books-copy";
+import { feesCopy } from "../../../lib/fees-copy";
 import { ledgerTypeLabel, monthNameOf, paymentModeLabel, PAYMENT_STATUS_LABEL, type PaymentStatus } from "../../../lib/fees";
 import { shareFile } from "../../../lib/files";
 import { printDocument, shareDocument, type PrintableDocument } from "../../../lib/fee-print";
 import { todayIso } from "../../../lib/format";
 import { trpc } from "../../../lib/trpc";
 import { spacing } from "../../../theme/tokens";
-import { DayBookPaper, type DayPaper } from "../day-book-paper";
+import { RollPaperPick, type RollPaper } from "../roll-paper";
 import type { FeeLedgerEntry, FeePaymentListRow } from "../types";
 import { effectOf } from "./figures";
 import { periodWhen } from "./period-sheet";
@@ -120,7 +121,7 @@ export function ShareSheet({
       ];
   const rows = only ? all.filter((row) => row.id === only) : all;
   const [choice, setChoice] = useState<Choice>(rows[0]!.id);
-  const [dayPaper, setDayPaper] = useState<DayPaper>("a4");
+  const [dayPaper, setDayPaper] = useState<RollPaper>("a4");
   const [busy, setBusy] = useState<"print" | "share" | "file" | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -191,7 +192,7 @@ export function ShareSheet({
       {choice === "day" ? (
         <View style={styles.day}>
           <DateField label={words.whichDay} value={day} onChange={setDay} minimumDate={session.startDate} maximumDate={lastDay} testID={`${testID}-which-day`} />
-          <DayBookPaper value={dayPaper} onChange={setDayPaper} testID={`${testID}-day-paper`} />
+          <RollPaperPick help={feesCopy.print.dayPaperHelp} value={dayPaper} onChange={setDayPaper} testID={`${testID}-day-paper`} />
         </View>
       ) : null}
       {error ? <Notice tone="critical" message={toFriendlyError(error).message} testID={`${testID}-error`} /> : null}

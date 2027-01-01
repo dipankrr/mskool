@@ -195,6 +195,7 @@ export const feesCopy = {
       concession: "Concession",
       statement: "Statement",
       noDues: "No dues",
+      notice: "Due notice",
       ledger: "Ledger",
       pause: "Pause billing",
       newStudentYes: "New admission",
@@ -531,7 +532,7 @@ export const feesCopy = {
     },
     receiptTitle: "Receipt",
     sendAsText: "Send as text instead",
-    dayPaper: { a4: "A4", thermal_58: "58mm", thermal_80: "80mm" },
+    rollPaper: { a4: "A4", thermal_58: "58mm", thermal_80: "80mm" },
     dayPaperHelp: {
       a4: "Every payment of the day, then the totals.",
       roll: "Only the day's totals, on a receipt roll. Reaches a printer through a computer or a print app.",
@@ -564,6 +565,13 @@ export const feesCopy = {
         ? `Nobody owes in ${where}, so there is nothing to print.`
         : `${students === 1 ? "1 student owes" : `${students} students owe`} in ${where}, so ${sheets === 1 ? "1 sheet" : `${sheets} sheets`}.`,
     dateLabel: "Date",
+    noticeTitle: "Due notice",
+    noticeHint: (amount: string) => `${amount} owed now`,
+    noticeNone: "Nothing is owed right now, so there is no notice to print.",
+    noticePaperHelp: {
+      a4: "One full page, with the UPI QR if the school has one.",
+      roll: "A short notice on a receipt roll. Reaches a printer through a computer or a print app.",
+    },
     statementTitle: "Fee statement",
     statementAction: "Print fee statement",
     statementHint: "Every due and payment this session",

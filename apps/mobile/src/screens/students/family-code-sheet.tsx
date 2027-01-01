@@ -12,6 +12,7 @@ import { formatPhone } from "../../family/lib/sign-in";
 import { useParentMessages } from "../../hooks/use-parent-messages";
 import { copy } from "../../lib/copy";
 import { thrownMessage } from "../../lib/errors";
+import { printDocument } from "../../lib/fee-print";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
@@ -46,6 +47,8 @@ export function FamilyCodeSheet({
   const issue = trpc.portalAccess.issueCode.useMutation({
     onSuccess: () => void utils.portalAccess.status.invalidate({ studentId }),
   });
+  const strip = trpc.portalAccess.printCodeStrip.useMutation();
+  const [printing, setPrinting] = useState<"thermal_58" | "thermal_80" | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -76,6 +79,20 @@ export function FamilyCodeSheet({
       await Linking.openURL(whatsappLink(data.whatsapp, message));
     } catch (cause) {
       setShareError(thrownMessage(cause));
+    }
+  }
+
+  /** The code on screen, on paper: nothing new is made, so it can be printed again. */
+  async function print(paper: "thermal_58" | "thermal_80") {
+    if (!data) return;
+    setShareError(null);
+    setPrinting(paper);
+    try {
+      await printDocument(await strip.mutateAsync({ organizationId, schoolId, studentId, guardianId, code: data.code, paper }));
+    } catch (cause) {
+      setShareError(thrownMessage(cause));
+    } finally {
+      setPrinting(null);
     }
   }
 
@@ -144,6 +161,23 @@ export function FamilyCodeSheet({
             </ThemedText>
           </View>
           {!data.whatsapp ? <ThemedText variant="meta">{words.noWhatsapp}</ThemedText> : null}
+          <View style={styles.print}>
+            {(["thermal_58", "thermal_80"] as const).map((paper) => (
+              <CapsuleButton
+                key={paper}
+                title={words.printRoll(paper === "thermal_58" ? 58 : 80)}
+                icon="print"
+                variant="secondary"
+                size="compact"
+                loading={printing === paper}
+                disabled={printing !== null}
+                onPress={() => void print(paper)}
+                style={{ flex: 1 }}
+                testID={`family-code-print-${paper}`}
+              />
+            ))}
+          </View>
+          <ThemedText variant="meta">{words.printHelp}</ThemedText>
           {shareError ? (
             <ThemedText variant="meta" style={styles.errorText}>
               {shareError}
@@ -198,6 +232,7 @@ const styles = StyleSheet.create({
   },
   previewText: { color: "#1E3A2A", lineHeight: 19 },
   footer: { gap: spacing.sm },
+  print: { flexDirection: "row", gap: spacing.sm },
   error: {
     flexDirection: "row",
     gap: spacing.sm,
