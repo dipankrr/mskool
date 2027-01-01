@@ -259,6 +259,24 @@ describe("printed family codes (ADR-100)", () => {
     expect((await doc([kid.Slip2!], { code: "replace" })).codes).toEqual([]);
   });
 
+  it("one parent's code prints on a roll without making or cancelling one", async () => {
+    const phone = `97${tail}`;
+    const guardianId = await parent(kid.Off!, phone, "Strip");
+    const made = await portalAccessService.issueCode(scope, adminId, { studentId: kid.Off!, guardianId });
+    const at = { studentId: kid.Off!, guardianId, paper: "thermal_58" as const };
+    const strip = () => familyCodePrintService.strip(scope, { ...at, code: made.code });
+    const first = await strip();
+    expect(first.width).toBe(164);
+    expect(first.html).toContain(`${made.code.slice(0, 3)} ${made.code.slice(3)}`);
+    expect(first.html).toContain("Off Kid");
+    expect(await strip()).toEqual(first);
+    await expect(familyCodePrintService.strip(scope, { ...at, code: wrong(made.code) })).rejects.toThrow(/no longer works/i);
+    await expect(familyCodePrintService.strip(otherScope, { ...at, code: made.code })).rejects.toThrow(/not linked/i);
+    // Still the parent's working code after all that, and dead on paper once used.
+    await expect(portalAccessService.join({ phone, code: made.code, password: "PrintPass4!" })).resolves.toMatchObject({ firstJoin: true });
+    await expect(strip()).rejects.toThrow(/no longer works/i);
+  });
+
   it("another branch sees none of it", async () => {
     await expect(familyCodePrintService.list(otherScope, pick(class3))).resolves.toEqual({ families: [], missing: [] });
   });

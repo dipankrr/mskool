@@ -71,4 +71,15 @@ describe("renderFamilySlips", () => {
     const { html } = renderFamilySlips({ ...base, slips: [{ ...slip, code: null }] });
     expect(html).toContain("••• •••");
   });
+
+  it.each([["thermal_58", 164], ["thermal_80", 227]] as const)("prints one family a strip on %s, without the A4 list", (paper, width) => {
+    const out = renderFamilySlips({ ...base, slips: [slip, { ...slip, hasPassword: true }], look: { ...look, paper, colour: true, list: true } });
+    expect(out).toMatchObject({ width, slips: 2, sheets: 2 });
+    expect(out.html).toContain(`size:${width}pt ${out.height}pt`);
+    expect(count(out.html, 'class="page"')).toBe(2);
+    expect(out.html).toContain("042 917");
+    expect(out.html).toContain("Neha &lt;Sharma&gt;");
+    // The joined parent's app is on their phone already.
+    expect(count(out.html, 'class="qr"')).toBe(1);
+  });
 });

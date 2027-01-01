@@ -1964,6 +1964,8 @@ export const feeDocumentNoticesSchema = z.object({
   classId: z.uuid().optional(),
   sectionId: z.uuid().optional(),
   perPage: z.union([z.literal(1), z.literal(2), z.literal(4)]).default(2),
+  /** On a receipt roll, one notice a strip, whatever `perPage` says. */
+  paper: thermalPaperSchema.optional(),
   /** Only these students (ticked on the Dues list, or one fee page). */
   studentIds: z.array(z.uuid()).min(1).max(500).optional(),
 });

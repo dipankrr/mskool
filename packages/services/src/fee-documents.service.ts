@@ -481,6 +481,7 @@ export class FeeDocumentsService {
     return renderNotices(identity, {
       rows: owing.rows,
       perPage: input.perPage,
+      paper: input.paper,
       today: todayInIst(),
       scopeLabel: this.scopeLabel(owing.rows, input),
       qr: { kind, schoolName: payee, imageDataUri },

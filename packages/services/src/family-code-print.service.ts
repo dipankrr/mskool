@@ -4,12 +4,15 @@ import type {
   FamilyCodePrint,
   FamilyCodePrintInput,
   FamilyCodeRow,
+  FamilyCodeStrip,
+  FamilyCodeStripInput,
   FamilySlipLook,
   MadeFamilyCode,
 } from "@repo/contracts";
 import type { DataScope } from "@repo/authz";
 import { db } from "@repo/db";
 import {
+  academicYears,
   account,
   authzAuditLog,
   classes,
@@ -427,8 +430,87 @@ export class FamilyCodePrintService {
     };
   }
 
+  /**
+   * The code just made from a parent's row (`issueCode`) as one roll strip.
+   * Reads only: a code that isn't this parent's open one is refused, never
+   * replaced. It names the one child it was made for.
+   */
+  async strip(scope: DataScope, input: FamilyCodeStripInput): Promise<FamilyCodeStrip> {
+    const schoolId = requireSchoolId(scope);
+    const [row] = await db
+      .select({
+        phone: guardians.phone,
+        parentFirst: guardians.firstName,
+        parentLast: guardians.lastName,
+        firstName: students.firstName,
+        middleName: students.middleName,
+        lastName: students.lastName,
+        admissionNumber: students.admissionNumber,
+        language: schools.parentMessageLanguage,
+      })
+      .from(studentGuardians)
+      .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+      .innerJoin(students, eq(students.id, studentGuardians.studentId))
+      .innerJoin(schools, eq(schools.id, students.schoolId))
+      .where(
+        and(
+          eq(studentGuardians.studentId, input.studentId),
+          eq(studentGuardians.guardianId, input.guardianId),
+          eq(students.schoolId, schoolId),
+          eq(students.organizationId, scope.organizationId),
+        ),
+      )
+      .limit(1);
+    if (!row) throw refuse("NOT_FOUND", "That parent is not linked to this student.");
+    const phone = normalizePhone(row.phone);
+    const [login] = phone ? await db.select({ id: user.id }).from(user).where(eq(user.username, phone)) : [];
+    const open = login ? await this.openCodes(db, scope.organizationId, [login.id]) : [];
+    const current = open.find((one) => one.codeHash === hashFamilyCode(one.userId, input.code));
+    if (!phone || !current) throw refuse("CONFLICT", "This code no longer works. Make a new one, then print it.");
+
+    const [[place], school, appQrSvg] = await Promise.all([
+      db
+        .select({ className: classes.name, sectionName: sections.name, rollNumber: studentEnrollments.rollNumber })
+        .from(studentEnrollments)
+        .innerJoin(academicYears, eq(academicYears.id, studentEnrollments.academicYearId))
+        .innerJoin(classes, eq(classes.id, studentEnrollments.classId))
+        .leftJoin(sections, eq(sections.id, studentEnrollments.sectionId))
+        .where(
+          and(
+            eq(studentEnrollments.studentId, input.studentId),
+            eq(studentEnrollments.organizationId, scope.organizationId),
+            eq(studentEnrollments.schoolId, schoolId),
+          ),
+        )
+        .orderBy(desc(academicYears.isCurrent), desc(academicYears.startDate))
+        .limit(1),
+      this.school(scope),
+      familyAppQr(),
+    ]);
+    const { html, width, height } = renderFamilySlips({
+      school,
+      slips: [
+        {
+          parentName: fullName({ firstName: row.parentFirst, lastName: row.parentLast }),
+          phone,
+          code: input.code,
+          children: [
+            { name: fullName(row), className: place?.className ?? null, sectionName: place?.sectionName ?? null, rollNumber: place?.rollNumber ?? null },
+          ],
+          // A code from the parent's row always ends in choosing a password, as its message says.
+          hasPassword: false,
+        },
+      ],
+      until: indiaDay(current.expiresAt),
+      today: todayInIst(),
+      appQrSvg,
+      look: { language: row.language === "bn" ? "bn" : "en", perSheet: 8, colour: false, features: true, list: false, paper: input.paper },
+    });
+    return { html, width, height, fileName: fileNameOf("Family code", row.admissionNumber) };
+  }
+
   /** A sheet in the chosen look with made-up families. Makes nothing. */
-  async preview(scope: DataScope, look: FamilySlipLook): Promise<{ html: string }> {
+  async preview(scope: DataScope, look: FamilySlipLook): Promise<{ html: string; width: number; height: number }> {
     const [school, appQrSvg] = await Promise.all([this.school(scope), familyAppQr()]);
     const bn = look.language === "bn";
     const child = (name: string, roll: string, section = "A") => ({ name, className: "Class 3", sectionName: section, rollNumber: roll });
@@ -440,7 +522,7 @@ export class FamilyCodePrintService {
     const parents = bn ? ["মিতা দাস", "সুমন সেন", "রহিমা খাতুন"] : ["Mita Das", "Suman Sen", "Rahima Khatun"];
     return renderFamilySlips({
       school,
-      slips: Array.from({ length: look.perSheet }, (_, i) => ({
+      slips: Array.from({ length: look.paper ? 1 : look.perSheet }, (_, i) => ({
         parentName: parents[i % 3]!,
         phone: "9876543210",
         code: null,

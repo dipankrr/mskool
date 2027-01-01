@@ -210,6 +210,24 @@ describe("due notices", () => {
     expect(html.match(/class="notice"/g)).toHaveLength(5);
   });
 
+  it("prints one notice a strip on a receipt roll, as tall as the longest", () => {
+    const at = (names: string[]) =>
+      renderNotices(identity, {
+        rows: names.map(owing),
+        perPage: 2,
+        paper: "thermal_58",
+        today: "2026-11-02",
+        scopeLabel: "Class 6",
+        qr: { kind: "image", schoolName: "Demo", imageDataUri: "data:image/png;base64,QUJD" },
+      });
+    const out = at(["A", "B"]);
+    expect(out.width).toBe(164);
+    expect(out.html).toContain(`size:${out.width}pt ${out.height}pt`);
+    expect(out.html.match(/class="notice sheet"/g)).toHaveLength(2);
+    expect(out.html).not.toContain("per-2");
+    expect(at(["A", "A very long name ".repeat(8)]).height).toBeGreaterThan(out.height);
+  });
+
   it("embeds a QR image once, however many notices", () => {
     const html = renderNotices(identity, {
       rows: Array.from({ length: 12 }, (_, i) => owing(`S${i}`)),

@@ -1,4 +1,4 @@
-import type { FeeDocument } from "@repo/contracts";
+import type { FeeDocument, ThermalPaper } from "@repo/contracts";
 import { toCents } from "../fees-maths";
 import {
   A4,
@@ -12,6 +12,7 @@ import {
   titleOf,
   type PrintIdentity,
 } from "./html";
+import { textHeight, thermalCss, thermalWidth } from "./thermal";
 
 export type OwingStudent = {
   studentId?: string;
@@ -76,11 +77,50 @@ const NOTICE_CSS = `
 .pay-note{flex:1;font-size:8.5pt}
 `;
 
+const NOTICE_THERMAL_CSS = `
+.pay{margin-top:7pt;text-align:center}
+.qr,.qr-image{width:100pt;height:100pt;margin:0 auto 4pt}
+.qr svg{width:100%;height:100%;display:block}
+.qr-image{background-size:contain;background-repeat:no-repeat;background-position:center}
+.pay-note{font-size:7pt}
+.notice+.notice{break-before:page;page-break-before:always}
+`;
+
+const PAY_WORDS = {
+  before: "Scan with any UPI app to pay. Check that it shows ",
+  after: " before paying. Please bring or send the payment reference to the school office.",
+};
+
+function thermalNoticeHeight(identity: PrintIdentity, row: OwingStudent, schoolName: string, hasQr: boolean, paper: ThermalPaper): number {
+  const line = (amount: string, text: string) => ({ text: toCents(amount) > 0n ? text : "", size: 7.5, share: 0.6, gap: 5 });
+  return Math.ceil(
+    74 +
+      (identity.logoDataUri ? 36 : 0) +
+      (hasQr ? 112 : 0) +
+      textHeight(paper, [
+        { text: identity.schoolName, size: 10 },
+        ...[...identity.headerLines, identity.addressLine, identity.contactLine, identity.affiliationLine, ...identity.subLines].map(
+          (text) => ({ text, size: 7 }),
+        ),
+        { text: titleOf(identity, "dueNotice"), size: 8.5 },
+        ...[`Student: ${row.name}`, `Admission No: ${row.admissionNumber}`, `Class: ${classLine(row)}`, "Date: 00 Mmm 0000"].map(
+          (text) => ({ text, size: 8 }),
+        ),
+        line(row.overdue, "Overdue (00 months)"),
+        line(row.thisMonth, "This month"),
+        line(row.previousDues, "Previous dues"),
+        { text: hasQr ? PAY_WORDS.before + schoolName + PAY_WORDS.after : "", size: 7 },
+        ...identity.footerLines.map((text) => ({ text, size: 6.5 })),
+      ]),
+  );
+}
+
 function noticeBody(
   identity: PrintIdentity,
   row: OwingStudent,
   today: string,
   qr: { kind: "svg" | "image" | "none"; schoolName: string },
+  roll = false,
 ): string {
   const facts = [
     ["Student", row.name],
@@ -110,8 +150,8 @@ function noticeBody(
           qr.kind === "svg" && row.qrSvg
             ? `<div class="qr">${row.qrSvg}</div>`
             : `<div class="qr-image"></div>`
-        }<div class="pay-note">Scan with any UPI app to pay. Check that it shows <b>${esc(qr.schoolName)}</b> before paying. Please bring or send the payment reference to the school office.</div></div>`;
-  return `<section class="notice">
+        }<div class="pay-note">${PAY_WORDS.before}<b>${esc(qr.schoolName)}</b>${PAY_WORDS.after}</div></div>`;
+  return `<section class="notice${roll ? " sheet" : ""}">
 ${schoolHeader(identity)}
 <div class="doc-title">${esc(titleOf(identity, "dueNotice"))}</div>
 <div class="facts">${facts}</div>
@@ -126,12 +166,34 @@ export function renderNotices(
   input: {
     rows: OwingStudent[];
     perPage: 1 | 2 | 4;
+    /** One notice a strip instead of A4. */
+    paper?: ThermalPaper;
     today: string;
     scopeLabel: string;
     qr: { kind: "svg" | "image" | "none"; schoolName: string; imageDataUri?: string | null };
   },
 ): FeeDocument {
   const title = titleOf(identity, "dueNotice");
+  // One class holds the image, so 60 notices carry one copy of it.
+  const imageCss = input.qr.imageDataUri
+    ? `.qr-image{background-image:url("${input.qr.imageDataUri}")}`
+    : "";
+  const { paper } = input;
+  if (paper) {
+    const size = {
+      width: thermalWidth(paper),
+      // A PDF has one page size, so every strip takes the longest one's.
+      height: Math.max(
+        ...input.rows.map((row) => thermalNoticeHeight(identity, row, input.qr.schoolName, input.qr.kind !== "none", paper)),
+      ),
+    };
+    const body = input.rows.map((row) => noticeBody(identity, row, input.today, input.qr, true)).join("");
+    return {
+      html: pageShell({ title, size, identity, css: thermalCss(paper) + NOTICE_THERMAL_CSS + imageCss, body }),
+      fileName: fileNameOf("Due-notice", input.rows.length === 1 ? input.rows[0]!.admissionNumber : input.scopeLabel),
+      ...size,
+    };
+  }
   const pages: string[] = [];
   for (let start = 0; start < input.rows.length; start += input.perPage) {
     const chunk = input.rows.slice(start, start + input.perPage);
@@ -142,10 +204,6 @@ export function renderNotices(
         .join("")}</div>`,
     );
   }
-  // One class holds the image, so 60 notices carry one copy of it.
-  const imageCss = input.qr.imageDataUri
-    ? `.qr-image{background-image:url("${input.qr.imageDataUri}")}`
-    : "";
   return {
     html: pageShell({
       title,

@@ -293,6 +293,14 @@ describe("due notices and lists", () => {
     const notices = withQr?.html.match(/class="notice"/g)?.length ?? 0;
     expect(notices).toBeGreaterThan(0);
     expect(withQr?.html.match(/<svg/g)).toHaveLength(notices);
+    const roll = await feeDocumentsService.notices(
+      w.scope,
+      { academicYearId: w.yearId, studentIds: [owes.id], perPage: 1, paper: "thermal_58" },
+      true,
+    );
+    expect(roll).toMatchObject({ width: 164 });
+    expect(roll?.html).toContain(owes.name);
+    expect(roll?.html.match(/<svg/g)).toHaveLength(1);
     await feeDocumentsService.updatePrintSettings(w.scope, { upiMode: "off" }, w.adminId);
 
     const owing = await feeDocumentsService.defaulters(
