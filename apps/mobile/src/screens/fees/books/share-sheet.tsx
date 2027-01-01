@@ -14,6 +14,7 @@ import { printDocument, shareDocument, type PrintableDocument } from "../../../l
 import { todayIso } from "../../../lib/format";
 import { trpc } from "../../../lib/trpc";
 import { spacing } from "../../../theme/tokens";
+import { DayBookPaper, type DayPaper } from "../day-book-paper";
 import type { FeeLedgerEntry, FeePaymentListRow } from "../types";
 import { effectOf } from "./figures";
 import { periodWhen } from "./period-sheet";
@@ -119,6 +120,7 @@ export function ShareSheet({
       ];
   const rows = only ? all.filter((row) => row.id === only) : all;
   const [choice, setChoice] = useState<Choice>(rows[0]!.id);
+  const [dayPaper, setDayPaper] = useState<DayPaper>("a4");
   const [busy, setBusy] = useState<"print" | "share" | "file" | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -132,7 +134,7 @@ export function ShareSheet({
     if (choice === "cheques") return utils.fees.document.chequeList.fetch({ ...base, academicYearId: scope.academicYearId }, fresh);
     if (choice === "report") return utils.fees.document.monthReport.fetch({ ...base, data: { academicYearId: scope.academicYearId, month } }, fresh);
     if (choice === "statement") return utils.fees.document.statement.fetch({ ...base, academicYearId: scope.academicYearId, studentId: student!.id }, fresh);
-    return utils.fees.document.dayBook.fetch({ ...base, data: { academicYearId: scope.academicYearId, date: day } }, fresh);
+    return utils.fees.document.dayBook.fetch({ ...base, data: { academicYearId: scope.academicYearId, date: day, paper: dayPaper === "a4" ? undefined : dayPaper } }, fresh);
   };
 
   const shareList = async () => {
@@ -186,7 +188,12 @@ export function ShareSheet({
           ))}
         </View>
       )}
-      {choice === "day" ? <DateField label={words.whichDay} value={day} onChange={setDay} minimumDate={session.startDate} maximumDate={lastDay} testID={`${testID}-which-day`} /> : null}
+      {choice === "day" ? (
+        <View style={styles.day}>
+          <DateField label={words.whichDay} value={day} onChange={setDay} minimumDate={session.startDate} maximumDate={lastDay} testID={`${testID}-which-day`} />
+          <DayBookPaper value={dayPaper} onChange={setDayPaper} testID={`${testID}-day-paper`} />
+        </View>
+      ) : null}
       {error ? <Notice tone="critical" message={toFriendlyError(error).message} testID={`${testID}-error`} /> : null}
     </FormSheet>
   );
@@ -195,6 +202,7 @@ export function ShareSheet({
 const styles = StyleSheet.create({
   footer: { flexDirection: "row", gap: spacing.sm },
   half: { flex: 1 },
+  day: { gap: spacing.lg },
   /* The form sheet has its own side padding; a row brings its own too. */
   rows: { marginHorizontal: -spacing.lg },
 });

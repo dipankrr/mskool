@@ -11,6 +11,7 @@ import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
+import { DayBookPaper, type DayPaper } from "./day-book-paper";
 import { PrintSheet } from "./print-sheet";
 
 const words = feesCopy.print;
@@ -61,6 +62,7 @@ export function FeesPrintSheet({
   const [sectionId, setSectionId] = useState(initialSectionId ?? "");
   const [perPage, setPerPage] = useState<PerPage>("2");
   const today = todayIso();
+  const [dayPaper, setDayPaper] = useState<DayPaper>("a4");
   const [date, setDate] = useState(today > sessionEnd ? sessionEnd : today);
 
   const classSections = sections.filter((row) => row.classId === classId);
@@ -101,7 +103,7 @@ export function FeesPrintSheet({
         return utils.fees.document.defaulters.fetch({ ...base, data: filter }, { staleTime: 0 });
       case "dayBook":
         return utils.fees.document.dayBook.fetch(
-          { ...base, data: { academicYearId, date } },
+          { ...base, data: { academicYearId, date, paper: dayPaper === "a4" ? undefined : dayPaper } },
           { staleTime: 0 },
         );
       case "chequeList":
@@ -233,14 +235,17 @@ export function FeesPrintSheet({
         ) : null}
 
         {kind === "dayBook" ? (
-          <DateField
-            label={words.dateLabel}
-            value={date}
-            onChange={setDate}
-            minimumDate={sessionStart}
-            maximumDate={today < sessionEnd ? today : sessionEnd}
-            testID="fees-print-date"
-          />
+          <>
+            <DateField
+              label={words.dateLabel}
+              value={date}
+              onChange={setDate}
+              minimumDate={sessionStart}
+              maximumDate={today < sessionEnd ? today : sessionEnd}
+              testID="fees-print-date"
+            />
+            <DayBookPaper value={dayPaper} onChange={setDayPaper} testID="fees-print-day-paper" />
+          </>
         ) : null}
       </View>
     </PrintSheet>

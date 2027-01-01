@@ -9,7 +9,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
  */
 const KEY = "mskool.admissionSlip.prefs";
 
-export type SlipLayout = "two" | "one";
+export type SlipLayout = "two" | "one" | "thermal_58" | "thermal_80";
 export type SlipFees = "admission" | "instalments" | "none";
 /** The Print screen list's admission dates: a quick pick, never typed dates. */
 export type SlipRange = "today" | "week" | "month" | "session";

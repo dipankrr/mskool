@@ -531,6 +531,11 @@ export const feesCopy = {
     },
     receiptTitle: "Receipt",
     sendAsText: "Send as text instead",
+    dayPaper: { a4: "A4", thermal_58: "58mm", thermal_80: "80mm" },
+    dayPaperHelp: {
+      a4: "Every payment of the day, then the totals.",
+      roll: "Only the day's totals, on a receipt roll. Reaches a printer through a computer or a print app.",
+    },
     listsTitle: "Print lists and notices",
     listsLink: "Print lists and notices",
     whatLabel: "What to print",
