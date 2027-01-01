@@ -118,7 +118,7 @@ const th = "border-b border-line-strong bg-sunk px-2 py-2 align-top text-left te
 const td = "border-b px-2 py-2 align-top group-last/row:border-b-0 group-focus-within/row:bg-primary-tint";
 // The year stays in sight while the fees scroll under it, where there's room.
 const lastCol = "z-[1] min-w-[112px] pr-3.5 text-right sm:sticky sm:right-0 sm:shadow-[-10px_0_10px_-10px_rgb(16_24_40/0.18)]";
-const firstCol = "sticky left-0 z-[1] min-w-[96px] pl-3.5 sm:min-w-[120px]";
+const firstCol = "sticky left-0 z-[1] min-w-[92px] pl-3.5 sm:min-w-[96px]";
 /** Who pays keeps one colour: on the fee, and on what it adds to the year. */
 const whoColour: Record<WhoPays, string> = { everyone: "text-muted-foreground", new_students: "text-area-fees", some: "text-area-staff" };
 
@@ -168,7 +168,7 @@ function Amounts({
               <th className={cn(th, firstCol, "rounded-tl-[11px] pt-3 lg:z-[3]")}>{F.class}</th>
               {columns.map((x, i) => (
                 // By place, so renaming a fee doesn't close its own menu.
-                <th key={i} className={cn(th, "min-w-[150px]")}>
+                <th key={i} className={cn(th, "min-w-[138px]")}>
                   <FeeHead type={x} draft={draft} onChange={onChange} run={run} />
                 </th>
               ))}
@@ -249,7 +249,8 @@ function FeeHead({ type: x, draft, onChange, run }: { type: FeeType; draft: Temp
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </span>
         <span className="block text-xs font-medium whitespace-nowrap text-muted-foreground">
-          {isOptional(x) ? null : `${F.freq[x.frequency]} · `}
+          {/* A service is always billed by the month, whatever the fee was before. */}
+          {`${F.freq[isOptional(x) ? "monthly" : x.frequency]} · `}
           <span className={cn("font-semibold", whoColour[who])}>{F.who[who]}</span>
         </span>
         {x.partOfAdmission && canBeAdmission(x) ? <span className="block text-xs font-medium whitespace-nowrap text-primary-strong">{F.onSlip}</span> : null}
@@ -271,7 +272,9 @@ function FeeHead({ type: x, draft, onChange, run }: { type: FeeType; draft: Temp
                 className="w-full"
               />
             </div>
-            {isOptional(x) ? null : (
+            {isOptional(x) ? (
+              <p className="text-xs leading-[1.5] text-muted-foreground">{F.someMonthly}</p>
+            ) : (
               <div>
                 <span className={ask}>{F.oftenAsk}</span>
                 <Pick<FeeFrequency>

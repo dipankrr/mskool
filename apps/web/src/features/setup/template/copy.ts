@@ -304,6 +304,7 @@ const templateCopyEn = {
       whoAsk: "Who pays it",
       removeFee: "Remove this fee",
       onSlip: "On admission slip",
+      someMonthly: "Always monthly. You set each student's amount later. For a one-time fee, use Add a charge on the student's fee page.",
       add: "Add a fee",
       addPlaceholder: "Fee name",
       suggestions: [

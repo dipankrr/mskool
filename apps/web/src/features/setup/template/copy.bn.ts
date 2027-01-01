@@ -298,6 +298,7 @@ export const templateCopyBn: Translation<TemplateCopyEn> = {
       whoAsk: "কে দেবে",
       removeFee: "এই ফি সরান",
       onSlip: "ভর্তির স্লিপে থাকবে",
+      someMonthly: "সবসময় মাসিক। কোন স্টুডেন্ট কত দেবে পরে ঠিক করবেন। একবারের ফি হলে স্টুডেন্টের ফি পেজে ‘চার্জ অ্যাড’ ব্যবহার করুন।",
       add: "ফি অ্যাড",
       addPlaceholder: "ফি-র নাম",
       // Suggested fee names become the school's own fee heads and print on receipts, so they stay English.

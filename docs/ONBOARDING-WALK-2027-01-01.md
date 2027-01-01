@@ -73,6 +73,8 @@ run once at the end of the walk, not after every change: **still to run**.
       Transport stays a column (owner).
 - [x] **33. "Part of admission fees" was missing on the Fees tab.** It's in the fee's menu, for fees charged once.
       Admission Fee starts ticked, in older saved drafts too. Breakups stay in Fee setup (owner).
+- [x] **34. A fee only some students pay didn't say it is always monthly** (owner). The column now says "Monthly", and the
+      menu says so and points to Add a charge for a one-time fee.
 
 ## Fees already paid (`/fees/old`)
 
