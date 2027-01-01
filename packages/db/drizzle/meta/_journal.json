@@ -736,6 +736,13 @@
       "when": 1798666982240,
       "tag": "0104_notification_night_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1798794327637,
+      "tag": "0105_fee_breakups",
+      "breakpoints": true
     }
   ]
 }
