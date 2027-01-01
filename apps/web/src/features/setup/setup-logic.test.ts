@@ -57,6 +57,8 @@ import {
   fillColumn,
   plansMade,
   renameFeeType,
+  canBeAdmission,
+  setAdmission,
   setAmount,
   setWhoPays,
   toggleMonth,
@@ -329,6 +331,15 @@ describe("the template draft", () => {
     expect([plansMade(some), yearTotals(some.fees.plans[0], some, session).everyone]).toEqual([0, 0]);
     const back = setWhoPays(some, type.name, "everyone");
     expect([plansMade(back), yearTotals(back.fees.plans[0], back, session).everyone]).toEqual([1, 9600]);
+  });
+
+  it("the admission tick is for fees paid once, and goes when that changes", () => {
+    const named = (d: typeof draft, name: string) => d.fees.types.find((x) => x.name === name)!;
+    expect(named(draft, "Admission Fee").partOfAdmission).toBe(true);
+    expect(named(updateFeeType(draft, "Admission Fee", { frequency: "monthly" }), "Admission Fee").partOfAdmission).toBe(false);
+    const once = updateFeeType(draft, "Tuition Fee", { frequency: "once" });
+    expect([canBeAdmission(named(draft, "Tuition Fee")), canBeAdmission(named(once, "Tuition Fee"))]).toEqual([false, true]);
+    expect(named(setAdmission(once, "Tuition Fee", true), "Tuition Fee")).toMatchObject({ partOfAdmission: true, category: "one_time" });
   });
 
   it("a month switched off and on again changes nothing", () => {

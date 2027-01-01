@@ -65,6 +65,14 @@ run once at the end of the walk, not after every change: **still to run**.
       from" each have an example, the name says it's optional, and "Absent fails the paper" is gone from here: an absent
       child gets 0 anyway. Exam setup uses the same words.
 - [x] **30. The bottom bar looked like part of the form** (owner). Now pale green.
+- [x] **31. "Check the draft" took a whole row above the tabs** (owner). Its sentence now sits under step 3 on the left. On a
+      phone it stays above the tabs.
+- [x] **32. The Fees tab was heavy to read** (owner). Each fee shows its name, how often and who pays; a click opens a
+      small menu to change them. Fee names stay in sight, amounts have commas, the row being typed in is highlighted, and
+      who pays has its own colour. "Fill down" sits under the first amount. Due dates and late fee share one box.
+      Transport stays a column (owner).
+- [x] **33. "Part of admission fees" was missing on the Fees tab.** It's in the fee's menu, for fees charged once.
+      Admission Fee starts ticked, in older saved drafts too. Breakups stay in Fee setup (owner).
 
 ## Fees already paid (`/fees/old`)
 

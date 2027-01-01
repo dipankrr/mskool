@@ -103,10 +103,19 @@ export function canFill(draft: TemplateDraft, type: FeeType): boolean {
 const mapLines = (draft: TemplateDraft, type: string, fn: (l: FeeLine) => FeeLine) =>
   draft.fees.plans.map((p) => ({ ...p, lines: p.lines.map((l) => (same(l.type, type) ? fn(l) : l)) }));
 
+/** Fees paid once can be marked as admission fees, as Fee setup allows; a deposit can't. */
+export const canBeAdmission = (type: FeeType): boolean => type.frequency === "once" && (type.category === "one_time" || type.category === "regular");
+
+/** Prints with the admission fees on the admission slip (ADR-133). Fee setup shows the tick on one-time fees only, so it becomes one. */
+export function setAdmission(draft: TemplateDraft, name: string, on: boolean): TemplateDraft {
+  return withFees(draft, { types: draft.fees.types.map((x) => (x.name === name ? { ...x, partOfAdmission: on, category: on ? "one_time" : x.category } : x)) });
+}
+
 /** How often, or who pays: for the whole column. */
 export function updateFeeType(draft: TemplateDraft, name: string, patch: Partial<Pick<FeeType, "frequency" | "whoPays">>): TemplateDraft {
   return withFees(draft, {
-    types: draft.fees.types.map((x) => (x.name === name ? { ...x, ...patch } : x)),
+    // No longer paid once, so not one of the admission fees either.
+    types: draft.fees.types.map((x) => (x.name === name ? { ...x, ...patch, ...(patch.frequency && patch.frequency !== "once" && x.partOfAdmission ? { partOfAdmission: false } : {}) } : x)),
     plans: mapLines(draft, name, (l) => ({ ...l, ...patch, ...(patch.frequency && patch.frequency !== l.frequency ? { periods: null, dueDates: null, off: undefined } : {}) })),
   });
 }

@@ -25,6 +25,12 @@ export function loadWork(sessionId: string): Work | null {
     // Questions and fields added since it was saved take their usual answer.
     work.answers = { ...DEFAULT_TEMPLATE_ANSWERS, ...work.answers };
     if (work.draft?.draft?.passRule) work.draft.draft.passRule = { ...PLAIN_PASS_RULE, ...work.draft.draft.passRule };
+    // Saved before the tick existed: a new school's Admission Fee starts with it.
+    if (work.source === "template") {
+      for (const x of work.draft?.draft?.fees?.types ?? []) {
+        if (x.partOfAdmission === undefined && x.name === "Admission Fee" && x.category === "one_time" && x.frequency === "once") x.partOfAdmission = true;
+      }
+    }
     // A half-finished edit is fine to bring back; a shape this version can't draw is not.
     const shape = work.draft?.draft;
     if (shape && !(Array.isArray(shape.classes) && Array.isArray(shape.terms) && Array.isArray(shape.subjectTypes) && shape.grading && shape.passRule && shape.typeOf && shape.calendar?.weekChanges && shape.fees)) {

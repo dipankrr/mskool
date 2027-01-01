@@ -69,7 +69,7 @@ function Brand({ className }: { className: string }) {
 }
 
 /** The three steps on the left. Steps before `current` show as done. */
-export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?: string; after: ReactNode }) {
+export function SetupSteps({ current, lead, note, after }: { current: 1 | 2 | 3; lead?: string; /** What to do on this step, under its name. */ note?: string; after: ReactNode }) {
   return (
     <aside className="lg:sticky lg:top-6">
       <h2 className="mb-1.5 font-heading max-lg:hidden text-[22px] leading-[1.2] font-semibold">{t.steps.title}</h2>
@@ -86,6 +86,7 @@ export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?
               className={cn(
                 "flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 font-medium text-muted-foreground",
                 on && "bg-card text-foreground shadow-card",
+                on && note && "lg:items-start lg:pb-3",
               )}
             >
               <span
@@ -100,7 +101,10 @@ export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?
               >
                 {done ? <CheckIcon className="size-[13px]" strokeWidth={2.4} aria-label={t.steps.done} /> : n}
               </span>
-              <span className={cn(!on && "max-sm:hidden")}>{label}</span>
+              <span className={cn(!on && "max-sm:hidden", on && note && "lg:pt-0.5")}>
+                <span className={cn(on && note && "lg:font-semibold")}>{label}</span>
+                {on && note ? <span className="mt-1 block text-[12.5px] leading-[1.45] font-normal text-muted-foreground max-lg:hidden">{note}</span> : null}
+              </span>
             </li>
           );
         })}

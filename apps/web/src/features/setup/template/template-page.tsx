@@ -142,6 +142,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
         <div className="grid w-full max-w-[1320px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:min-h-[460px] lg:flex-1 lg:grid-cols-[210px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-7">
           <SetupSteps
             current={3}
+            note={draft.from.startsWith("copy:") && branch ? t.draft.leadCopy(branch.name) : t.draft.lead(draft.draft.board)}
             after={
               <>
                 {t.draft.after[tab]}

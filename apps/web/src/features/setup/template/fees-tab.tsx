@@ -1,8 +1,9 @@
 "use client";
 
 import { FEE_FREQUENCIES, type FeeFrequency, type TemplateDraft } from "@repo/contracts/setup-template";
-import { ArrowDownToLineIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { ArrowDownToLineIcon, ChevronDownIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { rupees } from "@/features/fees/desk/format";
 import { setupCopy as feeSetup } from "@/features/fees/desk/setup/copy";
@@ -17,6 +18,7 @@ import { templateCopy as t } from "./copy";
 import { Box, Have, Info, KeptName, NumberBox, Pick, addBtn, inputCls } from "./draft-bits";
 import {
   addFeeType,
+  canBeAdmission,
   canFill,
   cellNote,
   classesWithoutFees,
@@ -27,6 +29,7 @@ import {
   removeFeeType,
   renameFeeType,
   sessionMonths,
+  setAdmission,
   setAmount,
   setWhoPays,
   toggleMonth,
@@ -34,6 +37,8 @@ import {
   whoPaysOf,
   yearTotals,
   type FeeLine,
+  type FeeType,
+  type WhoPays,
 } from "./fees-logic";
 import type { Edit } from "./logic";
 
@@ -72,6 +77,7 @@ export function FeesTab({
   const settings = trpc.fees.settings.getSession.useQuery(year, reads);
   const plans = trpc.fees.structure.list.useQuery({ ...year, includeHistory: false }, reads);
   const terms = trpc.academic.term.list.useQuery(year, { enabled: haveTerms && has("academic_year:read") });
+  const lateRules = trpc.fees.structure.listLateFeeRules.useQuery(scopeArgs(), reads);
   const hasPlans = Boolean(plans.data?.length);
   const charged = useMemo(() => {
     const keys = sessionMonths(session).map((m) => m.key);
@@ -100,17 +106,21 @@ export function FeesTab({
       {fees.on ? (
         <>
           <Amounts draft={draft} charged={charged} session={session} onChange={onChange} run={run} />
-          <Due draft={draft} session={session} have={haveSettings || hasPlans} onChange={onChange} />
+          <Due draft={draft} session={session} have={haveSettings || hasPlans} haveLate={Boolean(lateRules.data?.length)} onChange={onChange} />
         </>
       ) : null}
     </div>
   );
 }
 
-const th = "border-b bg-card px-2 pb-2.5 align-bottom text-left text-[13px] font-semibold";
+const th = "border-b border-line-strong bg-sunk px-2 py-2 align-top text-left text-[13px] font-semibold lg:sticky lg:top-0 lg:z-[2]";
+// The row being typed in. Its cells are painted one by one, as the first and last stay put while the rest scroll.
+const td = "border-b px-2 py-2 align-top group-last/row:border-b-0 group-focus-within/row:bg-primary-tint";
 // The year stays in sight while the fees scroll under it, where there's room.
-const lastCol = "z-[1] min-w-[104px] bg-card text-right sm:sticky sm:right-0 sm:shadow-[-10px_0_10px_-10px_rgb(16_24_40/0.18)]";
-const firstCol = "sticky left-0 z-[1] min-w-[96px] bg-card pl-0 sm:min-w-[130px]";
+const lastCol = "z-[1] min-w-[112px] pr-3.5 text-right sm:sticky sm:right-0 sm:shadow-[-10px_0_10px_-10px_rgb(16_24_40/0.18)]";
+const firstCol = "sticky left-0 z-[1] min-w-[96px] pl-3.5 sm:min-w-[120px]";
+/** Who pays keeps one colour: on the fee, and on what it adds to the year. */
+const whoColour: Record<WhoPays, string> = { everyone: "text-muted-foreground", new_students: "text-area-fees", some: "text-area-staff" };
 
 function Amounts({
   draft,
@@ -131,51 +141,38 @@ function Amounts({
   const rows = feeRows(draft);
   const optional = fees.types.filter(isOptional).map((x) => x.name);
   const blank = classesWithoutFees(draft);
+  // The fee names stick to the top of whatever scrolls. Fees that fit across leave that to the tab;
+  // ones that don't scroll in a frame of their own, which then has to scroll downwards too.
+  const frame = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const box = frame.current;
+    if (!box) return;
+    const look = () => setWide(box.scrollWidth > box.clientWidth + 1);
+    const watch = new ResizeObserver(look);
+    watch.observe(box);
+    if (box.firstElementChild) watch.observe(box.firstElementChild);
+    return () => watch.disconnect();
+  }, []);
+  // "Fill down" sits under the first amount of a column, while classes are still empty.
+  const fillFrom = new Map(columns.filter((x) => !isOptional(x) && canFill(draft, x)).map((x) => [x.name, rows.find((r) => r.plan !== null && lineOf(fees.plans[r.plan], x.name))?.key]));
   // The line as it was when its box was entered; see setAmount.
   const base = useRef<FeeLine | undefined>(undefined);
   const hints = F.suggestions.filter((s) => !fees.types.some((x) => x.name.toLowerCase() === s.name.toLowerCase()));
   return (
     <Box title={F.amounts} note={F.amountsNote}>
-      <div className="overflow-x-auto pb-1" data-fee-table>
+      <div ref={frame} className={cn("overflow-auto rounded-[11px] shadow-[inset_0_0_0_1px_var(--line-strong)]", wide ? "lg:max-h-[max(320px,calc(100dvh-230px))]" : "lg:overflow-visible")} data-fee-table>
         <table className="w-full border-separate border-spacing-0 text-[13px]">
           <thead>
             <tr>
-              <th className={cn(th, firstCol, "z-[2]")}>{F.class}</th>
-              {columns.map((x) => (
-                <th key={x.name} className={cn(th, "min-w-[158px]")}>
-                  <div className="space-y-1.5">
-                    <span className="flex items-center gap-0.5">
-                      <KeptName name={x.name} label={F.rename(x.name)} maxLength={150} onRename={(name) => run(renameFeeType(draft, x.name, name))} />
-                      <button
-                        type="button"
-                        className={cn(btn.iconSm, "shrink-0 text-muted-foreground hover:bg-danger-tint hover:text-danger")}
-                        title={F.remove(x.name)}
-                        aria-label={F.remove(x.name)}
-                        onClick={() => onChange(removeFeeType(draft, x.name))}
-                      >
-                        <Trash2Icon aria-hidden />
-                      </button>
-                    </span>
-                    {isOptional(x) ? null : (
-                      <Pick<FeeFrequency>
-                        label={`${x.name}: ${F.often}`}
-                        value={x.frequency}
-                        options={FEE_FREQUENCIES.map((f) => ({ value: f, label: F.freq[f] }))}
-                        onChange={(frequency) => onChange(updateFeeType(draft, x.name, { frequency }))}
-                        className="w-full"
-                      />
-                    )}
-                    <Pick
-                      label={`${x.name}: ${F.whoPays}`}
-                      value={whoPaysOf(x)}
-                      options={(["everyone", "new_students", "some"] as const).map((w) => ({ value: w, label: F.who[w] }))}
-                      onChange={(who) => onChange(setWhoPays(draft, x.name, who))}
-                      className="w-full"
-                    />
-                  </div>
+              <th className={cn(th, firstCol, "rounded-tl-[11px] pt-3 lg:z-[3]")}>{F.class}</th>
+              {columns.map((x, i) => (
+                // By place, so renaming a fee doesn't close its own menu.
+                <th key={i} className={cn(th, "min-w-[150px]")}>
+                  <FeeHead type={x} draft={draft} onChange={onChange} run={run} />
                 </th>
               ))}
-              <th className={cn(th, lastCol, "z-[2]")}>{F.year}</th>
+              <th className={cn(th, lastCol, "rounded-tr-[11px] pt-3 lg:z-[3]")}>{F.year}</th>
             </tr>
           </thead>
           <tbody>
@@ -183,15 +180,15 @@ function Amounts({
               const plan = r.plan === null ? undefined : fees.plans[r.plan];
               const year = yearTotals(plan, charged, session);
               return (
-                <tr key={r.key}>
-                  <td className={cn("border-b py-2 pr-2 align-top leading-8 font-semibold", firstCol)}>
+                <tr key={r.key} className="group/row">
+                  <td className={cn(td, firstCol, "bg-card leading-8 font-semibold group-focus-within/row:text-primary-strong")}>
                     {r.className}
                     {r.sections.length ? <small className="block text-xs leading-4 font-medium text-muted-foreground">{r.sections.join(", ")}</small> : null}
                   </td>
                   {columns.map((x) => {
                     if (isOptional(x)) {
                       return (
-                        <td key={x.name} className="border-b px-2 py-2 align-top text-[12.5px] leading-8 text-faint">
+                        <td key={x.name} className={cn(td, "text-[12.5px] leading-8 text-muted-foreground")}>
                           {F.perStudent}
                         </td>
                       );
@@ -199,7 +196,7 @@ function Amounts({
                     const line = lineOf(plan, x.name);
                     const note = cellNote(line, x);
                     return (
-                      <td key={x.name} className="border-b px-2 py-2 align-top">
+                      <td key={x.name} className={td}>
                         <Amount
                           label={F.amountFor(x.name, [r.className, ...r.sections].join(" "))}
                           column={x.name}
@@ -210,30 +207,22 @@ function Amounts({
                           onChange={(amount) => onChange(setAmount(draft, r, x, amount, base.current))}
                         />
                         {note ? <small className="mt-0.5 block text-xs text-muted-foreground">{note}</small> : null}
+                        {line && fillFrom.get(x.name) === r.key ? (
+                          <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs leading-4 font-semibold text-primary-strong hover:underline [&_svg]:size-3" title={F.fillTitle} onClick={() => onChange(fillColumn(draft, x))}>
+                            <ArrowDownToLineIcon aria-hidden />
+                            {F.fill}
+                          </button>
+                        ) : null}
                       </td>
                     );
                   })}
-                  <td className={cn("border-b py-2 pl-2 align-top leading-8 font-semibold whitespace-nowrap tabular-nums", lastCol)}>
+                  <td className={cn(td, lastCol, "bg-card leading-8 font-semibold whitespace-nowrap tabular-nums")}>
                     {plan?.lines.length ? inr(year.everyone) : <span className="font-normal text-faint">–</span>}
-                    {year.fresh ? <small className="-mt-1 block text-xs leading-4 font-medium text-muted-foreground">{F.freshExtra(inr(year.fresh))}</small> : null}
+                    {year.fresh ? <small className={cn("-mt-1 block text-xs leading-4 font-medium", whoColour.new_students)}>{F.freshExtra(inr(year.fresh))}</small> : null}
                   </td>
                 </tr>
               );
             })}
-            <tr>
-              <td className={cn("pt-2", firstCol)} />
-              {columns.map((x) => (
-                <td key={x.name} className="px-2 pt-2">
-                  {isOptional(x) ? null : (
-                    <button type="button" className={cn(addBtn, "mt-0")} disabled={!canFill(draft, x)} title={F.fillTitle} onClick={() => onChange(fillColumn(draft, x))}>
-                      <ArrowDownToLineIcon aria-hidden />
-                      {F.fill}
-                    </button>
-                  )}
-                </td>
-              ))}
-              <td />
-            </tr>
           </tbody>
         </table>
       </div>
@@ -244,9 +233,90 @@ function Amounts({
   );
 }
 
-const show = (n: number | null) => (n === null ? "" : String(n));
+/** A fee at the top of its column: its name, how often and who pays. Click it to change them. */
+function FeeHead({ type: x, draft, onChange, run }: { type: FeeType; draft: TemplateDraft; onChange: (draft: TemplateDraft) => void; run: (edit: Edit) => void }) {
+  const [open, setOpen] = useState(false);
+  const who = whoPaysOf(x);
+  const ask = "mb-1 block text-xs font-semibold text-muted-foreground";
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        aria-label={F.change(x.name)}
+        className="-mx-1 block w-[calc(100%+8px)] rounded-lg px-2 py-1 text-left outline-none hover:bg-card hover:shadow-[inset_0_0_0_1px_var(--line-strong)] focus-visible:ring-[3px] focus-visible:ring-ring/25 data-popup-open:bg-card data-popup-open:shadow-[inset_0_0_0_1.5px_var(--primary)]"
+      >
+        <span className="flex items-center justify-between gap-1.5">
+          <span className="line-clamp-2">{x.name}</span>
+          <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        </span>
+        <span className="block text-xs font-medium whitespace-nowrap text-muted-foreground">
+          {isOptional(x) ? null : `${F.freq[x.frequency]} · `}
+          <span className={cn("font-semibold", whoColour[who])}>{F.who[who]}</span>
+        </span>
+        {x.partOfAdmission && canBeAdmission(x) ? <span className="block text-xs font-medium whitespace-nowrap text-primary-strong">{F.onSlip}</span> : null}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner className="isolate z-50 outline-none" side="bottom" align="start" sideOffset={6} collisionPadding={12}>
+          <Popover.Popup aria-label={F.change(x.name)} className="w-[272px] space-y-3.5 rounded-xl bg-popover p-3.5 text-[13px] text-popover-foreground shadow-pop outline-none">
+            <div>
+              <span className={ask}>{F.name}</span>
+              <KeptName name={x.name} label={F.rename(x.name)} maxLength={150} onRename={(name) => run(renameFeeType(draft, x.name, name))} />
+            </div>
+            <div>
+              <span className={ask}>{F.whoAsk}</span>
+              <Pick
+                label={`${x.name}: ${F.whoPays}`}
+                value={who}
+                options={(["everyone", "new_students", "some"] as const).map((w) => ({ value: w, label: F.who[w] }))}
+                onChange={(w) => onChange(setWhoPays(draft, x.name, w))}
+                className="w-full"
+              />
+            </div>
+            {isOptional(x) ? null : (
+              <div>
+                <span className={ask}>{F.oftenAsk}</span>
+                <Pick<FeeFrequency>
+                  label={`${x.name}: ${F.often}`}
+                  value={x.frequency}
+                  options={FEE_FREQUENCIES.map((f) => ({ value: f, label: F.freq[f] }))}
+                  onChange={(frequency) => onChange(updateFeeType(draft, x.name, { frequency }))}
+                  className="w-full"
+                />
+              </div>
+            )}
+            {canBeAdmission(x) ? (
+              <label className="flex items-start gap-2.5">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={x.partOfAdmission ?? false} onChange={(e) => onChange(setAdmission(draft, x.name, e.target.checked))} />
+                <span>
+                  <span className="font-semibold">{feeSetup.types.admission}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">{feeSetup.types.admissionHint}</span>
+                </span>
+              </label>
+            ) : null}
+            <div className="border-t pt-2.5">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[12.5px] font-semibold text-danger hover:bg-danger-tint [&_svg]:size-3.5"
+                aria-label={F.remove(x.name)}
+                onClick={() => {
+                  setOpen(false);
+                  onChange(removeFeeType(draft, x.name));
+                }}
+              >
+                <Trash2Icon aria-hidden />
+                {F.removeFee}
+              </button>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
 
-/** A rupee box. Enter goes to the class below. */
+const show = (n: number | null) => (n === null ? "" : String(n));
+const commas = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+
+/** A rupee box: 5,000 at rest, 5000 while typing. Enter goes to the class below. */
 function Amount({
   label,
   column,
@@ -262,6 +332,12 @@ function Amount({
 }) {
   const [text, setText] = useState(show(value));
   const [seen, setSeen] = useState(value);
+  const [typing, setTyping] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  // The commas go as it's entered, which would drop the selection.
+  useEffect(() => {
+    if (typing) box.current?.select();
+  }, [typing]);
   // Changed from outside (filled down, undone by removing the plan): show that.
   if (seen !== value) {
     setSeen(value);
@@ -273,11 +349,16 @@ function Amount({
         ₹
       </span>
       <input
+        ref={box}
         inputMode="decimal"
         aria-label={label}
         data-fee-column={column}
-        value={text}
-        onFocus={onEnter}
+        value={typing || value === null ? text : commas.format(value)}
+        onFocus={() => {
+          onEnter();
+          setTyping(true);
+        }}
+        onBlur={() => setTyping(false)}
         onChange={(e) => {
           const raw = e.target.value.replace(/,/g, "");
           if (!/^\d{0,7}(\.\d{0,2})?$/.test(raw)) return;
@@ -289,9 +370,8 @@ function Amount({
           const all = [...(e.currentTarget.closest("[data-fee-table]")?.querySelectorAll<HTMLInputElement>("[data-fee-column]") ?? [])].filter((x) => x.dataset.feeColumn === column);
           const next = all[all.indexOf(e.currentTarget) + 1];
           next?.focus();
-          next?.select();
         }}
-        className={cn(inputCls, "w-full pl-6 text-right tabular-nums")}
+        className={cn(inputCls, "w-full pl-6 text-right font-semibold tabular-nums")}
       />
     </span>
   );
@@ -333,18 +413,19 @@ function Due({
   draft,
   session,
   have,
+  haveLate,
   onChange,
 }: {
   draft: TemplateDraft;
   session: { startDate: string; endDate: string };
   have: boolean;
+  haveLate: boolean;
   onChange: (draft: TemplateDraft) => void;
 }) {
   const { fees } = draft;
   const months = sessionMonths(session);
   return (
-    <>
-      <Box title={F.due}>
+    <Box title={F.due}>
       {have ? (
         <Have text={F.haveSettings} href="/fees/setup" link={F.openSettings} />
       ) : (
@@ -384,9 +465,10 @@ function Due({
           </div>
         </div>
       )}
-      </Box>
-      <LateFee late={fees.lateFee} onChange={(lateFee) => onChange({ ...draft, fees: { ...fees, lateFee } })} />
-    </>
+      <div className="mt-4 border-t pt-4">
+        {haveLate ? <Have text={F.lateKept} href="/fees/setup" link={F.openSettings} /> : <LateFee late={fees.lateFee} onChange={(lateFee) => onChange({ ...draft, fees: { ...fees, lateFee } })} />}
+      </div>
+    </Box>
   );
 }
 
@@ -397,7 +479,8 @@ const L = feeSetup.late;
 function LateFee({ late, onChange }: { late: Late | null; onChange: (late: Late | null) => void }) {
   const set = (patch: Partial<Late>) => late && onChange({ ...late, ...patch });
   return (
-    <Box title={F.late} note={F.lateKept}>
+    <div>
+      <p className="mb-2 text-[13px] font-semibold">{F.late}</p>
       <Seg
         label={F.late}
         value={late ? "yes" : "no"}
@@ -425,6 +508,6 @@ function LateFee({ late, onChange }: { late: Late | null; onChange: (late: Late 
           <NumberBox label={L.cap} value={late.maxLateFee} max={9_999_999} placeholder={L.noCap} onChange={(maxLateFee) => set({ maxLateFee })} className="w-24" />
         </div>
       ) : null}
-    </Box>
+    </div>
   );
 }

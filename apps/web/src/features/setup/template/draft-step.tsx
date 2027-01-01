@@ -144,8 +144,9 @@ export function DraftStep({
   };
 
   return (
-    <Card className="px-5 pt-5 pb-7 sm:px-6 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pt-4 lg:pb-0">
-      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+    <Card className="px-5 pt-5 pb-7 sm:px-6 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pt-0 lg:pb-0">
+      {/* On a wide screen the steps on the left say this. */}
+      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 lg:sr-only">
         <h1 className="font-heading text-[22px] leading-[1.2] font-semibold tracking-[-.01em]">{D.title}</h1>
         <p className="text-[13.5px] text-muted-foreground">{branch ? D.leadCopy(branch) : D.lead(draft.board)}</p>
       </div>
