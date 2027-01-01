@@ -491,6 +491,8 @@ export const templateDraftSchema = z.object({
                 periods: z.array(money.nullable()).max(36).nullable(),
                 /** Due dates somebody set by hand, period by period; null where the usual one holds. */
                 dueDates: z.array(isoDate.nullable()).max(36).nullish(),
+                /** A once-only fee's printed parts. Only kept while they add up to `amount`. */
+                breakup: z.array(z.object({ name: z.string().trim().min(1).max(60), amount: money })).max(30).optional(),
                 /** Prices of months switched off in the draft, by place, so switching one back on restores it. */
                 off: z.record(z.string(), money.nullable()).optional(),
               }),

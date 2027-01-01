@@ -2,7 +2,7 @@ import type { ThermalPaper } from "@repo/contracts";
 import { FAMILY_APP_HOST } from "../family-app-link";
 import { BASE_CSS, esc, longDate } from "../fee-documents/html";
 import { textHeight, thermalCss, thermalWidth, type TextBlock } from "../fee-documents/thermal";
-import { plainAmount, slipLines, type SlipLine } from "./lines";
+import { admissionTable, OTHER_FEES_NOTE, plainAmount, slipLines, type SlipLine } from "./lines";
 import type { SlipRenderInput, SlipStudent } from "./render";
 
 /**
@@ -106,21 +106,29 @@ function slip(input: SlipRenderInput, student: SlipStudent, paper: ThermalPaper)
 
   let fees = "";
   if (input.fees !== "none") {
-    if (student.items.length === 0) {
+    const only = input.fees === "admission_only" ? admissionTable(student.items, input.today) : null;
+    if (student.items.length === 0 || only?.rows.length === 0) {
       fees = `<div class="ft">${say("No fees are set yet. The office will give the fee details.", 8, { gap: 8 })}</div>`;
     } else {
-      const lines = slipLines(student.items, input.fees, input.today);
+      const lines = input.fees === "admission_only" ? [] : slipLines(student.items, input.fees, input.today);
       const sum = (key: "amount" | "paid" | "balance") =>
-        `₹${plainAmount(student.items.reduce((total, item) => total + item[key], 0n))}`;
+        `₹${plainAmount(only ? only[key === "amount" ? "total" : key] : student.items.reduce((total, item) => total + item[key], 0n))}`;
+      const onlyRows = (only?.rows ?? [])
+        .map((row) =>
+          row.amount === null
+            ? `<tr><td colspan="2"><b>${say(row.label, 7.5, { gap: 5 })}</b></td></tr>`
+            : `<tr><td>${say(row.label, 7.5, { share: 0.65, gap: 5 })}</td><td class="num">${plainAmount(row.amount)}</td></tr>`,
+        )
+        .join("");
       const total = (label: string, amount: string) =>
         `<tr class="total"><td>${say(label, 7.5, { gap: 6 })}</td><td class="num">${amount}</td></tr>`;
       const receipts = student.receiptsToday;
-      fees = `<div class="ft">${say("Fees", 8, { gap: 9 })}</div><table><tbody>${lines
+      fees = `<div class="ft">${say(only ? (only.title ?? "Admission fees") : "Fees", 8, { gap: 9 })}</div><table><tbody>${onlyRows}${lines
         .map((line) => {
           const under = underLine(line);
           return `<tr><td>${say(line.label, 7.5, { share: 0.65, gap: 5 })}${
             under ? `<div class="sub">${say(under, 6.5, { share: 0.65 })}</div>` : ""
-          }</td><td class="num">${plainAmount(line.amount)}</td></tr>`;
+          }${line.parts ? `<div class="sub">${say(line.parts, 6.5, { share: 0.65 })}</div>` : ""}</td><td class="num">${plainAmount(line.amount)}</td></tr>`;
         })
         .join("")}${total("Total", sum("amount"))}${total("Paid", sum("paid"))}${total("Balance", sum("balance"))}</tbody></table>
 <div class="note">${say(
@@ -129,7 +137,7 @@ function slip(input: SlipRenderInput, student: SlipStudent, paper: ThermalPaper)
           : `As on ${longDate(input.today)}`,
         7,
         { gap: 3 },
-      )}</div>`;
+      )}</div>${only?.others ? `<div class="note">${say(OTHER_FEES_NOTE, 7, { gap: 3 })}</div>` : ""}`;
     }
   }
 

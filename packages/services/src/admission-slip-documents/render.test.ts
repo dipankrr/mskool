@@ -138,3 +138,73 @@ describe("renderAdmissionSlips", () => {
     expect(long.sheets).toBe(2);
   });
 });
+
+describe("admission fees only (ADR-133)", () => {
+  const parts = (n: number, each: number) => Array.from({ length: n }, (_, i) => ({ name: `Part ${i + 1}`, amount: BigInt(each * 100) }));
+  const session = { ...due("Admission Fee", "2026-12-03", 5000), once: true, parts: parts(5, 1000), discount: 0n };
+  const joining = { ...due("New join fee", "2026-12-03", 1000), once: true, newOnly: true };
+  const tuition = due("Tuition", "2026-12-03", 1500, 0, 1);
+  const print = (items: SlipFeeItem[], more: Partial<SlipRenderInput> = {}) =>
+    renderAdmissionSlips({ ...base, fees: "admission_only", students: [{ ...student, items }], ...more });
+
+  it("one table: the parts, then the new student's fee, one total, no tuition", () => {
+    const { html, fullPage } = print([tuition, joining, session]);
+    expect(fullPage).toBe(0);
+    expect(html).toContain("Admission Fee · Session");
+    expect(html).not.toContain("Tuition");
+    expect(html.indexOf("Part 5")).toBeLessThan(html.indexOf("New join fee"));
+    expect(html).toContain("Total ₹6,000");
+    expect(html).toContain("Balance ₹6,000");
+    expect(html).toContain("Monthly and other fees are not shown here.");
+  });
+
+  it("an old student's has no joining fee", () => {
+    const { html } = print([tuition, session]);
+    expect(html).toContain("Total ₹5,000");
+    expect(html).not.toContain("New join fee");
+  });
+
+  it("part paid over both fees adds up", () => {
+    const { html } = print([{ ...session, paid: 500000n, balance: 0n }, { ...joining, paid: 50000n, balance: 50000n }]);
+    expect(html).toContain("Total ₹6,000");
+    expect(html).toContain("Received ₹5,500");
+    expect(html).toContain("Balance ₹500");
+    expect(html).not.toContain("are not shown here");
+  });
+
+  it("a discount is a row of its own, so the rows add up to the total", () => {
+    const { html } = print([{ ...session, amount: 300000n, balance: 300000n, discount: 200000n }]);
+    expect(html).toContain("-2,000");
+    expect(html).toContain("Total ₹3,000");
+  });
+
+  it("sixteen parts still fit half A4", () => {
+    const long = { ...session, parts: parts(16, 312.5) };
+    expect(print([long, joining]).fullPage).toBe(0);
+    expect(count(print([long, joining]).html, "Part 16")).toBe(2);
+  });
+
+  it("two fees with a breakup each get a heading; a fee due later stays out", () => {
+    const annual = { ...session, headName: "Annual Fee" };
+    const exam = { ...due("Exam Fee", "2027-02-01", 400), once: true };
+    const { html } = print([session, annual, exam]);
+    expect(html).toContain("Admission fees · Session");
+    expect(count(html, 'class="hd"')).toBe(4);
+    expect(html).not.toContain("Exam Fee");
+  });
+
+  it("admitted before the session: its first one-time fees still print", () => {
+    const { html } = print([{ ...due("Annual Fee", "2027-04-10", 2000), once: true }, { ...due("Exam Fee", "2027-09-01", 400), once: true }]);
+    expect(html).toContain("Annual Fee");
+    expect(html).not.toContain("Exam Fee");
+  });
+
+  it("on a roll too, and under the fee in the other choices", () => {
+    const roll = print([session, joining, tuition], { layout: "thermal_58" }).html;
+    expect(roll).toContain("Part 5");
+    expect(roll).toContain("₹6,000");
+    const all = print([session, joining, tuition], { fees: "admission" }).html;
+    expect(all).toContain("Part 1 1,000 · Part 2 1,000");
+    expect(all).toContain("₹7,500");
+  });
+});

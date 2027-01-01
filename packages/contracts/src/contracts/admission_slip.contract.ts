@@ -25,11 +25,12 @@ export type AdmissionSlipLayout = z.infer<typeof admissionSlipLayoutSchema>;
 
 /**
  * What the fee table shows:
+ *   admission_only  one-time fees at admission with their breakup, no monthly fees
  *   admission    fees due by today line by line, later ones grouped by fee
  *   instalments  one line per fee and period, with due dates
  *   none         no fee table
  */
-export const admissionSlipFeesSchema = z.enum(["admission", "instalments", "none"]);
+export const admissionSlipFeesSchema = z.enum(["admission_only", "admission", "instalments", "none"]);
 export type AdmissionSlipFees = z.infer<typeof admissionSlipFeesSchema>;
 
 /**
@@ -64,9 +65,9 @@ export const admissionSlipSummarySchema = z.object({
       dueNow: money,
       /** Receipts dated today, oldest first. */
       receiptsToday: z.array(z.string()),
-      lines: z.object({ admission: z.number().int(), instalments: z.number().int() }),
+      lines: z.object({ admission_only: z.number().int(), admission: z.number().int(), instalments: z.number().int() }),
       /** Whether two copies on half A4 can hold each choice; when not, that student prints a full page. */
-      fitsHalf: z.object({ admission: z.boolean(), instalments: z.boolean() }),
+      fitsHalf: z.object({ admission_only: z.boolean(), admission: z.boolean(), instalments: z.boolean() }),
     })
     .nullable(),
 });

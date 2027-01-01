@@ -9,6 +9,7 @@
     "./report-card-starters": "./src/report-card-starters.ts",
     "./student-draft": "./src/student-draft.ts",
     "./whatsapp": "./src/whatsapp.ts",
+    "./fee-breakup": "./src/fee-breakup.ts",
     "./fee-questions": "./src/fee-questions.ts",
     "./old-fees": "./src/old-fees.ts",
     "./in-lanes": "./src/in-lanes.ts",

@@ -16,6 +16,7 @@ import {
   type PeriodOption,
   wholeInsideAway,
 } from "./fees-maths";
+import { currentBreakup, savedBreakups } from "./fee-breakup";
 import { moneySave } from "./fees-guard";
 import { assertSessionOpen, awayNow, billedFromPlan, cancelIfStillAway, cancelReopenedForTimeAway, dueDateOnReturn, feesBillingService, lockDuesOf, lockFeeRecord, undoAwayWriteOffs } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
@@ -53,6 +54,7 @@ import {
   studentOptionalFeeSubscriptions,
   students,
   terms,
+  type FeeBreakupVersion,
 } from "@repo/db/schema";
 import { and, asc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 
@@ -815,11 +817,12 @@ export class FeesService {
         );
       }
 
-      const { periodKeys, ...values } = input;
+      const { periodKeys, breakup, ...values } = input;
       const [line] = await tx
         .insert(feeStructureLines)
         .values({
           ...values,
+          breakups: savedBreakups([], breakup, values, new Date().toISOString()),
           organizationId: scope.organizationId,
           schoolId,
           feeStructureId: structureId,
@@ -867,6 +870,7 @@ export class FeesService {
       .orderBy(asc(feeLinePeriods.startDate));
     return lines.map((line) => ({
       ...line,
+      breakup: currentBreakup(line.breakups),
       periods: periods.filter((period) => period.feeStructureLineId === line.id),
     }));
   }
@@ -882,6 +886,8 @@ export class FeesService {
         .select({
           id: feeStructureLines.id,
           frequency: feeStructureLines.frequency,
+          amount: feeStructureLines.amount,
+          breakups: feeStructureLines.breakups,
           feeHeadId: feeStructureLines.feeHeadId,
           feeStructureId: feeStructureLines.feeStructureId,
           academicYearId: feeStructures.academicYearId,
@@ -931,7 +937,14 @@ export class FeesService {
         }
       }
 
-      const { periodKeys, ...values } = input;
+      const { periodKeys, breakup, ...asked } = input;
+      const breakups = savedBreakups(
+        current.breakups,
+        breakup,
+        { frequency: asked.frequency ?? current.frequency, amount: asked.amount ?? current.amount },
+        new Date().toISOString(),
+      );
+      const values = { ...asked, ...(breakups !== current.breakups ? { breakups } : {}) };
       // Changing only the months has no column to set; the schedule is the edit.
       const hasColumns = Object.values(values).some((value) => value !== undefined);
       const [line] = hasColumns
@@ -943,6 +956,10 @@ export class FeesService {
         : await tx.select().from(feeStructureLines).where(eq(feeStructureLines.id, lineId));
       if (!line) return null;
 
+      // A price typed on the schedule by hand would leave the parts not adding up.
+      if (currentBreakup(line.breakups).length > 0) {
+        await tx.update(feeLinePeriods).set({ amountEdited: false }).where(eq(feeLinePeriods.feeStructureLineId, lineId));
+      }
       await this.syncSchedule(tx, {
         organizationId: scope.organizationId,
         schoolId,
@@ -964,12 +981,13 @@ export class FeesService {
     input: { amount?: string; dueDate?: string },
   ) {
     const [owner] = await db
-      .select({ academicYearId: feeStructures.academicYearId })
+      .select({ academicYearId: feeStructures.academicYearId, amount: feeLinePeriods.amount, breakups: feeStructureLines.breakups })
       .from(feeLinePeriods)
       .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
       .innerJoin(feeStructures, eq(feeStructures.id, feeStructureLines.feeStructureId))
       .where(and(eq(feeLinePeriods.id, periodId), scopeWhere(atSchoolLevel(scope), PERIOD_SCOPE)));
     if (!owner) return null;
+    this.assertPartsStillAddUp(owner, input.amount);
     await assertSessionOpen(db, owner.academicYearId, "bill");
     const [period] = await db
       .update(feeLinePeriods)
@@ -987,6 +1005,11 @@ export class FeesService {
     return period ?? null;
   }
 
+  private assertPartsStillAddUp(row: { amount: string; breakups: FeeBreakupVersion[] }, amount: string | undefined) {
+    if (amount === undefined || toCents(amount) === toCents(row.amount) || currentBreakup(row.breakups).length === 0) return;
+    throw refuse("CONFLICT", "This fee has a breakup, so its amount comes from its parts. Change the parts instead.");
+  }
+
   /** `updateLinePeriod` for several rows, all or none: one month's price on every fee. */
   async updateLinePeriods(
     scope: DataScope,
@@ -995,7 +1018,12 @@ export class FeesService {
     return db.transaction(async (tx) => {
       const ids = rows.map((row) => row.id);
       const found = await tx
-        .select({ id: feeLinePeriods.id, academicYearId: feeStructures.academicYearId })
+        .select({
+          id: feeLinePeriods.id,
+          amount: feeLinePeriods.amount,
+          breakups: feeStructureLines.breakups,
+          academicYearId: feeStructures.academicYearId,
+        })
         .from(feeLinePeriods)
         .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
         .innerJoin(feeStructures, eq(feeStructures.id, feeStructureLines.feeStructureId))
@@ -1003,6 +1031,7 @@ export class FeesService {
       if (found.length !== new Set(ids).size) {
         throw refuse("NOT_FOUND", "One of these months is no longer on the plan. Open it again.");
       }
+      for (const row of found) this.assertPartsStillAddUp(row, rows.find((r) => r.id === row.id)?.amount);
       for (const yearId of new Set(found.map((f) => f.academicYearId))) await assertSessionOpen(tx, yearId, "bill");
       await Promise.all(
         rows.map((row) =>
@@ -1106,6 +1135,7 @@ export class FeesService {
               frequency: line.frequency,
               amount: line.amount,
               whoPays: line.whoPays,
+              breakups: savedBreakups([], currentBreakup(line.breakups), line, new Date().toISOString()),
             })),
           ),
         )

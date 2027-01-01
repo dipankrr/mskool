@@ -187,7 +187,7 @@ export type UpdateFeeStructureInput = z.infer<typeof updateFeeStructureSchema>;
 // Fee structure lines
 // ---------------------------------------------------------------------------
 
-export const feeStructureLineSelectSchema = createSelectSchema(feeStructureLines);
+export const feeStructureLineSelectSchema = createSelectSchema(feeStructureLines).omit({ breakups: true });
 export type FeeStructureLine = z.infer<typeof feeStructureLineSelectSchema>;
 
 export const feeLineFrequencySchema = z.enum([
@@ -202,6 +202,23 @@ export type FeeLineFrequency = z.infer<typeof feeLineFrequencySchema>;
 export const feeWhoPaysSchema = z.enum(["everyone", "new_students"]);
 
 /**
+ * What a once-only fee is made of, printed on receipts and admission slips
+ * (ADR-133). The parts must add up to the fee's amount; the service checks.
+ */
+export const feeBreakupSchema = z
+  .array(
+    z.object({
+      name: z.string().trim().min(1, "Every part needs a name.").max(60),
+      amount: money.refine((v) => Number(v) > 0, { message: "Every part needs an amount." }),
+    }),
+  )
+  .max(30)
+  .refine((parts) => new Set(parts.map((p) => p.name.toLowerCase())).size === parts.length, {
+    message: "Two parts have the same name.",
+  });
+export type FeeBreakup = z.infer<typeof feeBreakupSchema>;
+
+/**
  * One fee inside a structure: how often, how much per period, who pays, and
  * which periods it charges. Leave `periodKeys` out and a new line starts from
  * the months the school charges. Uniqueness (structure, head) is the database's
@@ -213,6 +230,7 @@ export const createFeeStructureLineSchema = z.object({
   amount: money,
   whoPays: feeWhoPaysSchema.optional(),
   periodKeys: z.array(z.string().min(1).max(60)).optional(),
+  breakup: feeBreakupSchema.optional(),
 });
 export type CreateFeeStructureLineInput = z.infer<typeof createFeeStructureLineSchema>;
 
@@ -222,6 +240,8 @@ export const updateFeeStructureLineSchema = z.object({
   amount: money.optional(),
   whoPays: feeWhoPaysSchema.optional(),
   periodKeys: z.array(z.string().min(1).max(60)).optional(),
+  /** Left out: no change. Empty: taken off. */
+  breakup: feeBreakupSchema.optional(),
 });
 export type UpdateFeeStructureLineInput = z.infer<typeof updateFeeStructureLineSchema>;
 
@@ -231,6 +251,7 @@ export type FeeLinePeriod = z.infer<typeof feeLinePeriodSelectSchema>;
 /** A structure line with its schedule, one row per period it charges. */
 export const feeStructureLineWithPeriodsSchema = feeStructureLineSelectSchema.extend({
   periods: z.array(feeLinePeriodSelectSchema),
+  breakup: z.array(z.object({ name: z.string(), amount: z.string() })),
 });
 
 /** Changes one schedule row. */

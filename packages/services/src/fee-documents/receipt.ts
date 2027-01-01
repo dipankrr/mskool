@@ -16,13 +16,26 @@ import {
 } from "./html";
 import { isThermal, textHeight, thermalCss, thermalWidth } from "./thermal";
 
+/** A once-only fee's parts on a receipt (ADR-133). They add up to `fee`, its price before any discount. */
+export type ReceiptBreakup = {
+  parts: { name: string; amount: string }[];
+  fee: string;
+  discount: string;
+  /** Paid on this fee by earlier receipts. */
+  before: string;
+  /** Left after this receipt; null when it can't be said, as after a refund. */
+  balance: string | null;
+};
+
+export type ReceiptLine = { label: string; amount: string; breakup?: ReceiptBreakup | null };
+
 export type ReceiptData = {
   receiptNumber: string;
   paymentDate: string;
   studentName: string;
   admissionNumber: string;
   classLine: string | null;
-  lines: { label: string; amount: string }[];
+  lines: ReceiptLine[];
   amount: string;
   lateFee: string;
   discount: string;
@@ -51,7 +64,62 @@ function moneyRow(label: string, amount: string, extraClass = ""): string {
   return `<tr class="${extraClass}"><td>${esc(label)}</td><td class="num">${rupees(amount)}</td></tr>`;
 }
 
-function receiptBody(identity: PrintIdentity, data: ReceiptData, copyLabel: string | null): string {
+/** Nothing off and nothing left: the parts themselves are what was paid. */
+const paidWhole = (line: ReceiptLine) => Boolean(line.breakup) && toCents(line.amount) === toCents(line.breakup!.fee);
+
+/** "Full fee ₹5,000 · paid before ₹2,000 · balance ₹1,000". */
+function breakupNote(line: ReceiptLine): string {
+  const b = line.breakup;
+  if (!b || paidWhole(line)) return "";
+  return [
+    `Full fee ${rupees(b.fee)}`,
+    positive(b.discount) ? `discount ${rupees(b.discount)}` : null,
+    positive(b.before) ? `paid before ${rupees(b.before)}` : null,
+    b.balance === null ? null : `balance ${rupees(b.balance)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * One fee's rows. Paid whole, its parts are rows of their own. Paid in part, or
+ * too long for the paper (`packed`), they go small under the fee, whose row
+ * holds the money of this receipt, so the column always adds up.
+ */
+function lineRows(line: ReceiptLine, packed: boolean): string {
+  const b = line.breakup;
+  if (!b) return moneyRow(line.label, line.amount);
+  if (paidWhole(line) && !packed) {
+    return `<tr class="has"><td colspan="2"><b>${esc(line.label)}</b></td></tr>${b.parts
+      .map((part) => moneyRow(part.name, part.amount, "part"))
+      .join("")}`;
+  }
+  const note = breakupNote(line);
+  return `${moneyRow(line.label, line.amount, "has")}<tr><td colspan="2" class="bk"><div class="grid">${b.parts
+    .map((part) => `<div><span>${esc(part.name)}</span><span>${rupees(part.amount)}</span></div>`)
+    .join("")}</div>${note ? `<div>${esc(note)}</div>` : ""}</td></tr>`;
+}
+
+const PART_COLUMNS = 3;
+
+/** Rows the lines take on a page. */
+const rowCount = (lines: ReceiptLine[], packed: boolean) =>
+  lines.reduce((sum, line) => {
+    if (!line.breakup) return sum + 1;
+    const count = line.breakup.parts.length;
+    return sum + 1 + (paidWhole(line) && !packed ? count : Math.ceil(count / PART_COLUMNS) + (paidWhole(line) ? 0 : 1));
+  }, 0);
+
+const BREAKUP_CSS = `
+tr.has td{border-bottom:none}
+tr.part td:first-child{padding-left:12pt}
+td.bk{padding-top:0!important;font-size:7.5pt}
+.grid{display:grid;grid-template-columns:repeat(${PART_COLUMNS},minmax(0,1fr));gap:0 14pt}
+.grid>div{display:flex;justify-content:space-between;gap:6pt}
+.grid span:last-child{white-space:nowrap}
+`;
+
+function receiptBody(identity: PrintIdentity, data: ReceiptData, copyLabel: string | null, packed = false): string {
   const stamp = STAMP[data.status];
   const facts = [
     ["Receipt No", data.receiptNumber],
@@ -64,7 +132,7 @@ function receiptBody(identity: PrintIdentity, data: ReceiptData, copyLabel: stri
     .map(([label, value]) => `<div>${esc(label)}: <b>${esc(value)}</b></div>`)
     .join("");
   const rows = [
-    ...data.lines.map((line) => moneyRow(line.label, line.amount)),
+    ...data.lines.map((line) => lineRows(line, packed)),
     positive(data.lateFee) ? moneyRow("Late fee", data.lateFee) : "",
     moneyRow("Total", data.total, "total"),
   ].join("");
@@ -118,7 +186,13 @@ function thermalHeight(identity: PrintIdentity, data: ReceiptData, paper: Therma
           `Admission No: ${data.admissionNumber}`,
           data.classLine ? `Class: ${data.classLine}` : "",
         ].map((text) => ({ text, size: 8 })),
-        ...data.lines.map((line) => row(line.label)),
+        ...data.lines.flatMap((line) => [
+          row(line.label),
+          ...(line.breakup?.parts ?? []).map((part) =>
+            paidWhole(line) ? row(part.name) : { text: part.name, size: 7, share: 0.65, gap: 1 },
+          ),
+          small(breakupNote(line)),
+        ]),
         row(positive(data.lateFee) ? "Late fee" : ""),
         small(identity.showAmountInWords ? amountInWords(data.total) : ""),
         small(
@@ -159,8 +233,9 @@ export function renderReceipt(
   const halfRequested =
     requested === "a4_half_two" || requested === "a4_half_top" || requested === "a4_half_bottom";
   // A long receipt moves to a full page rather than being cut off.
+  const packed = halfRequested && rowCount(data.lines, false) > HALF_PAGE_MAX_LINES;
   const layout: FeeReceiptLayout =
-    halfRequested && data.lines.length > HALF_PAGE_MAX_LINES ? "a4_full" : requested;
+    packed && rowCount(data.lines, true) > HALF_PAGE_MAX_LINES ? "a4_full" : requested;
 
   const fileName = fileNameOf("Receipt", data.receiptNumber);
   const title = titleOf(identity, "receipt");
@@ -172,7 +247,7 @@ export function renderReceipt(
         title,
         size,
         identity,
-        css: thermalCss(layout),
+        css: `${BREAKUP_CSS}${thermalCss(layout)}.grid{grid-template-columns:1fr}td.bk{font-size:7pt}tr.part td:first-child{padding-left:6pt}`,
         body: `<div class="sheet">${receiptBody(identity, data, null)}</div>`,
       }),
       fileName,
@@ -182,15 +257,15 @@ export function renderReceipt(
 
   const halves =
     layout === "a4_half_two"
-      ? `<div class="half">${receiptBody(identity, data, "Parent copy")}</div><div class="half">${receiptBody(identity, data, "Office copy")}</div>`
+      ? `<div class="half">${receiptBody(identity, data, "Parent copy", packed)}</div><div class="half">${receiptBody(identity, data, "Office copy", packed)}</div>`
       : layout === "a4_half_top"
-        ? `<div class="half">${receiptBody(identity, data, null)}</div>`
+        ? `<div class="half">${receiptBody(identity, data, null, packed)}</div>`
         : layout === "a4_half_bottom"
-          ? `<div class="spacer"></div><div class="half">${receiptBody(identity, data, null)}</div>`
+          ? `<div class="spacer"></div><div class="half">${receiptBody(identity, data, null, packed)}</div>`
           : `<div class="sheet">${receiptBody(identity, data, null)}</div>`;
 
   return {
-    html: pageShell({ title, size: A4, identity, css: HALF_CSS, body: `<div class="a4">${halves}</div>` }),
+    html: pageShell({ title, size: A4, identity, css: BREAKUP_CSS + HALF_CSS, body: `<div class="a4">${halves}</div>` }),
     fileName,
     ...A4,
   };

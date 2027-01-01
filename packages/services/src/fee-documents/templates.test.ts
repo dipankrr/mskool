@@ -304,3 +304,31 @@ describe("renderDaySummary", () => {
     expect(html).not.toContain("RCP-SECRET");
   });
 });
+
+describe("a fee's breakup on a receipt (ADR-133)", () => {
+  const parts = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Part ${i + 1}`, amount: "1000.00" }));
+  const breakup = { parts: parts(5), fee: "5000.00", discount: "0.00", before: "0.00", balance: "0.00" };
+  const print = (line: Partial<ReceiptData["lines"][number]>, layout: Parameters<typeof renderReceipt>[2] = "a4_half_two") =>
+    renderReceipt(identity, { ...receipt, lines: [{ label: "Admission Fee", amount: "5000.00", breakup, ...line }] }, layout);
+
+  it("paid whole: each part is a row", () => {
+    const { html } = print({});
+    expect(html.split('<tr class="part">').length - 1).toBe(10);
+    expect(html).not.toContain("Full fee");
+  });
+
+  it("paid in part: the fee's row has this payment, the parts sit under it with what is left", () => {
+    const { html } = print({ amount: "2000.00", breakup: { ...breakup, before: "1000.00", balance: "2000.00" } });
+    expect(html).not.toContain('<tr class="part">');
+    expect(html).toContain("Full fee ₹5,000.00 · paid before ₹1,000.00 · balance ₹2,000.00");
+  });
+
+  it("sixteen parts stay on half a page, in columns; a full page and a roll list them", () => {
+    const long = { ...breakup, parts: parts(16), fee: "16000.00" };
+    const half = print({ amount: "16000.00", breakup: long });
+    expect(half.html).toContain('class="half"');
+    expect(half.html).toContain('class="grid"');
+    expect(print({ amount: "16000.00", breakup: long }, "a4_full").html).toContain('<tr class="part">');
+    expect(print({ amount: "16000.00", breakup: long }, "thermal_58").height).toBeGreaterThan(print({ breakup: null }, "thermal_58").height + 150);
+  });
+});
