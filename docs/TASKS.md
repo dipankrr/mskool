@@ -21,6 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
+- **School admin and Front desk (ADR-136)**: both roles on the web and the phone, each tried by signing in. Before merging: give the migration a new number (`fix/onboarding-polish` has a 0107 too) and make its journal time the latest. Run it on a database together with the new API, never ahead of it: older code can't read the new role names. Not walked: a real phone, iOS.
 - **Fee breakup (ADR-133)**: the parts of a once-only fee, typed on the fee plan, printed on receipts and admission slips, a slip choice "Admission fees only" (with the first month on request), and a "Part of admission fees" tick on fee types, on web and phone. Migrations 0105 and 0106 are on the shared development database, not on the live one. Not walked: a real printer, a real phone, iOS.
 - **Receipt-roll printing (ADR-132)**: 58mm and 80mm for the receipt, the admission slip, the day's totals, one student's due notice and joining codes, on web and phone (a class's codes on web only). Not walked: any real roll printer, the paper choice on the web admission Done card, the share sheet on Payments, iOS. Open: a whole class's due notices on a roll; printing straight over Bluetooth or Wi-Fi.
 - **No internet and server down (ADR-130)**: built on the phone app and the web desk. Not walked: a real phone, iOS, switching between Wi-Fi and mobile data, the strip with the keyboard open, the web family pages.

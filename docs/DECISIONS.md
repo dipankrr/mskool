@@ -5554,3 +5554,35 @@ collects one by one.
 **Consequences.** Copying a plan to a class or the next session copies the breakup. In the next-session setup
 draft, changing that fee's price drops its breakup, since the parts no longer add up. Long lists pack into two
 or three columns to stay on half an A4. Migrations 0105 and 0106.
+
+## ADR-136 - School admin and Front desk
+
+**Status:** accepted, built 2027-01-02. Adds to ADR-011 and ADR-070.
+
+**Context.** A branch had no one between the principal and the Org admin who could run money and salaries, and
+the person at the front desk had to be given a principal's or an accountant's role to admit a child.
+
+**Decision.**
+
+- **School admin is everything in one branch.** It starts with every permission except the school website and
+  the four in `ORG_ONLY_PERMISSIONS`: changing what roles can do, organisation settings, adding and removing
+  branches. Those four can't be switched on for it. It is given at a branch, never for the organisation or a class.
+- **Front desk admits and answers.** Admit, correct details, place in a class, hand out family codes, print ID
+  cards; see attendance, notices and fees. It starts without collecting money: an Org admin switches on
+  `fee_payment:create` and that one is enough to take a payment. `fee_report:read` shows one child's dues and the
+  school's totals alike, so Front desk sees both.
+- **Org admin and School admin (`ADMIN_ROLES`) are given, extended and taken away only by someone who gives
+  roles for the whole organisation.** So is their sign-in: a new joining code, a password, a changed phone,
+  suspending, leaving, moving branch. Otherwise a principal could become the admin by issuing a code. Their own
+  sign-in is still theirs, and a role that is only waiting counts.
+- **What every branch shares needs an organisation-wide grant** (`staffProcedure(perm, { orgWide: true })`): the
+  role matrix and adding a branch. Before this, anyone holding the permission at one branch could name that
+  branch and change it for all.
+- **"Student leaving" is its own permission**, `enrollment:delete`, split from `enrollment:update` so the Front
+  desk can move a child between sections and not strike one off. Every role that had update keeps it.
+- **Nobody but an organisation-wide Org admin changes their own pay.**
+
+**Consequences.** Migration 0107 makes the `role_type` type again, because all waiting migrations share one
+transaction and Postgres can't use a value added by ADD VALUE inside it. It gives both roles to every existing
+organisation. Code from before it refuses the new names when it reads the role matrix, so it runs together with
+the deploy, not ahead of it.
