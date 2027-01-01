@@ -5510,4 +5510,11 @@ noticed only after two full deadlines.
 needs its driver on a computer or a print app on Android. In a batch of slips every page is as long as the
 longest one, since a PDF has one page size. No roll printer has been tried yet.
 
-**Deferred.** Printing straight from the app over Bluetooth or Wi-Fi; due notices and joining codes on a roll.
+**Added the same day.** One student's due notice, from their fee page on web and phone, one strip a
+notice. Joining codes: a class's slips on the web Family codes page, one family a strip with no colour
+and no list to sign, and one parent's code from the window that has just made it, on web and phone
+(`portalAccess.printCodeStrip`). That call takes the code back, checks it against the stored hash and
+draws it. It never makes, replaces or cancels a code, and refuses one that no longer works.
+
+**Deferred.** Printing straight from the app over Bluetooth or Wi-Fi; a whole class's due notices on a
+roll (the server can, no screen offers it).
