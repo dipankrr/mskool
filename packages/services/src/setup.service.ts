@@ -43,7 +43,7 @@ import {
   terms,
 } from "@repo/db/schema";
 import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, sql, type SQLWrapper } from "drizzle-orm";
-import { assertFirstDayFree, requireSchoolId } from "./academic.service";
+import { assertFirstDayFree, requireSchoolId, setFeesStartFor } from "./academic.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { refuse } from "./service-error";
@@ -452,6 +452,9 @@ export const setupService = {
           // so no school-wide switch is needed any more (old "mark" answers too).
           .set({ onMskoolFrom: next, attendanceFromStart: false })
           .where(eq(academicYears.id, session.id));
+        if (next !== session.onMskoolFrom) {
+          await setFeesStartFor(tx, { ...session, organizationId: scope.organizationId, schoolId }, { from: session.onMskoolFrom, to: next });
+        }
       }
       const values = {
         organizationId: scope.organizationId,

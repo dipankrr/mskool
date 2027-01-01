@@ -258,6 +258,62 @@ describe("the class sheet, before billing", () => {
   });
 });
 
+describe("joined in the session's first month", () => {
+  const TENTH = plusDays(START, 9);
+  const LATER = plusDays(monthStart(-1), 9);
+  const from = async (s: School) => (await feesOldService.board(s.scope, s.yearId)).billFromStart;
+  const move = (s: School, onMskoolFrom: string | null) => academicService.updateAcademicYear(s.scope, s.yearId, { onMskoolFrom });
+
+  it("isn't asked from when: the session's start, every month in full", async () => {
+    const s = await makeSchool({ joined: false, from: null });
+    await move(s, TENTH);
+    expect(await from(s)).toBe(true);
+    const c = await s.klass();
+    const kid = await s.kid(c.classId, "Asha");
+    const sheet = await s.sheet(c.classId);
+    const months = sheet.of(kid).facts.dues.filter((d) => d.month && !d.ahead);
+    expect(months.map((d) => d.net)).toEqual([50_000, 50_000, 50_000, 50_000]);
+    // January ticked, the rest left: what is due is the other three months and the annual fee, once.
+    await s.save(c.classId, { [kid]: row({ receipts: [receipt({ items: { [s.tuition(-3)]: 50_000 } })], prices: { [s.tuition(-3)]: 50_000 } }) });
+    expect((await s.start(c.classId)).failed).toEqual([]);
+    expect(await s.dueNow(kid)).toBe(3 * 50_000 + 200_000);
+    expect(await s.breaks()).toMatchObject([]);
+    // Billed now: the first day stays put, and so does the choice.
+    await expect(move(s, LATER)).rejects.toThrow(/can't change now/);
+    expect(await from(s)).toBe(true);
+  });
+
+  it("is asked when the first day is in a later month, or moved to one", async () => {
+    const s = await makeSchool({ joined: false, from: null });
+    await move(s, LATER);
+    expect(await from(s)).toBeNull();
+    await move(s, TENTH);
+    expect(await from(s)).toBe(true);
+    await move(s, LATER);
+    expect(await from(s)).toBeNull();
+  });
+
+  it("a school that already said from when keeps its answer when the day moves between later months", async () => {
+    const s = await makeSchool({ joined: false, from: null });
+    await move(s, LATER);
+    await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: false }, adminId);
+    await move(s, plusDays(LATER, 1));
+    expect(await from(s)).toBe(false);
+  });
+
+  it("holds from the first setup screen and for a session made with its first day", async () => {
+    const s = await makeSchool({ joined: false, from: null });
+    await setupService.saveAnswers(s.scope, adminId, { answers: { oldDues: "no" }, onMskoolFrom: TENTH });
+    expect(await from(s)).toBe(true);
+    await setupService.saveAnswers(s.scope, adminId, { answers: { oldDues: "no" }, onMskoolFrom: LATER });
+    expect(await from(s)).toBeNull();
+
+    const next = monthStart(12);
+    const made = await academicService.createAcademicYear(s.scope, { name: "Next one", startDate: next, endDate: plusDays(monthStart(24), -1), onMskoolFrom: plusDays(next, 4) });
+    expect((await feesOldService.board(s.scope, made.id)).billFromStart).toBe(true);
+  });
+});
+
 describe("Start billing with old payments", () => {
   let s: School;
   let c: Awaited<ReturnType<School["klass"]>>;

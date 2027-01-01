@@ -4962,6 +4962,10 @@ charge late fees and send reminders for money that was paid.
 **Consequences.** A new fee read that families can see must check `held`. A new road to a bill must
 use `billOne` or `billTogether`. "Bulk collect" (many students paying today) is a different feature and is not this.
 
+**Since 2027-01-01:** a school whose first day is after the session start but in that same month is not asked
+"from when". Setting that day saves the session start for it (`setFeesStartFor`), and the sheet can still change it
+until billing starts. Moving the first day to a later month clears the answer, so the school is asked.
+
 ## ADR-114 - The new family look, starting with Attendance
 
 **Context.** The owner found the family app plain and asked for a premium, lightly playful one that

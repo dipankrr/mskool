@@ -20,7 +20,7 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **4. "Did some families pay ahead, past 1 Jan?" is unclear** (owner). Nobody can tell whether January
       counts. It means fees due after the current month, so February onwards. The answer only
       changes a tip in the side list, yet it is required. Done: removed, and the sheet says
-      "Paid for later months too?" beside + Add February. **That line is not seen in the browser yet.**
+      "Paid for later months too?" beside + Add February. Seen in the browser with made-up data.
 - [x] **5. Schools that run January to December are treated as unusual.** The choices are only 2026-27 and
       2027-28 (April starts). With own dates typed, neither is selected. Proposal: add 2027 (Jan to Dec).
 - [x] **6. Hints don't follow the chosen dates.** "Many schools take admission and annual fees in March" and
@@ -28,21 +28,21 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **7. Fees already collected is asked for nothing when joining partway.** Their sheet always shows, so the
       question now shows only when the first day is the session's first day.
 - [x] **8. Dates and questions showed before a session was picked**, based on a guess. They wait for the choice now.
-- [ ] **12. The old dues question mixes two things** (owner). Its hint counts this session's unpaid months, which are
-      already on the fee sheet, so a clerk could enter January twice. Proposal: "Do any families still owe money
-      from last session?", hint "Only what's left from before the session started. This session's unpaid fees
-      come later, on the fee sheet."
-- [ ] **13. Yes and Not sure yet do the same thing** (owner asked what each changes). Proposal: only Yes and No, with
-      "Not sure? Choose Yes."
+- [x] **12. The old dues question mixed two things** (owner). Now "Do any families still owe money from last session?",
+      with the session's start date in the hint. This session's months are left to the fee sheet.
+- [x] **13. Yes and Not sure yet did the same thing** (owner). Now only Yes and No, with "Not sure? Choose Yes." A saved
+      "Not sure yet" reads as Yes.
 
 ## Fees already paid (`/fees/old`)
 
-- [ ] **14. "Bring in fees from when?" is asked even when a school joins in the session's first month.** Proposal: skip it
-      and use the session start.
-- [ ] **15. Its two choices don't say which to pick.** Proposal: mark the session start "Best for most schools", with a
-      small example under each.
-- [ ] **16. The old due box says "Still unpaid from last year"**, wrong for a school that brings fees in from its joining
-      day. Proposal: "Still unpaid from before 10 June" for them.
+- [x] **14. "Bring in fees from when?" was asked even when a school joined in the session's first month.** Now the session
+      start is saved for them when the first day is set, and it can still be changed on the sheet. Schools that set their
+      first day before this fix still see the question.
+- [x] **15. Its two choices didn't say which to pick.** Now the session start says "Best for most schools", and each has a
+      small example.
+- [x] **16. The old due box said "Still unpaid from last year".** Now it names the sheet's first month: "Still unpaid from
+      before June 2027". A month, not the joining day, because that whole month is on the sheet.
+- [ ] **17. The bottom row is labelled "Paid, 2 students" but its Old due cell adds up what is owed.** Seen while checking 16.
 
 ## Sign-in (`/login`)
 
