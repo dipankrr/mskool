@@ -1,7 +1,7 @@
 "use client";
 
 import { PlusIcon, XIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { CopyBranch } from "@/components/copy-branch";
@@ -38,9 +38,9 @@ function SettingsLoader() {
   );
 }
 
-function Row({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+function Row({ id, title, sub, children }: { id?: string; title: string; sub: string; children: ReactNode }) {
   return (
-    <section className="grid gap-x-8 gap-y-3 border-b px-[18px] py-5 last:border-b-0 lg:grid-cols-[240px_1fr]">
+    <section id={id} className="grid scroll-mt-20 gap-x-8 gap-y-3 border-b px-[18px] py-5 last:border-b-0 lg:grid-cols-[240px_1fr]">
       <div>
         <h2 className="text-sm font-semibold">{title}</h2>
         <p className="mt-1 text-[12.5px] text-muted-foreground">{sub}</p>
@@ -62,6 +62,12 @@ function SettingsBody({ data: stored }: { data: SettingsPage }) {
   const [open, setOpen] = useState<Open | null>(null);
   const { pending, save } = useSave(() => setOpen(null));
   const locked = !can.manage || pending;
+
+  // A link to one part (#start-times) arrives before the settings have loaded.
+  useEffect(() => {
+    const part = window.location.hash.slice(1);
+    if (part) document.getElementById(part)?.scrollIntoView({ block: "start" });
+  }, []);
 
   const changeWeek = (group: Group, weekdays: boolean[], day: number) => {
     if (!weekdays.some(Boolean)) return void toast.error(t.oneDay);
@@ -95,7 +101,7 @@ function SettingsBody({ data: stored }: { data: SettingsPage }) {
           <CheckInSetting saved={data.checkIn} />
         </Row>
 
-        <Row title={c.times.title} sub={c.times.sub}>
+        <Row id="start-times" title={c.times.title} sub={c.times.sub}>
           <StartTimesSetting data={stored} />
         </Row>
 
@@ -148,7 +154,7 @@ function SettingsBody({ data: stored }: { data: SettingsPage }) {
           ) : null}
         </Row>
 
-        <Row title={t.types} sub={t.typesSub}>
+        <Row id="leave-types" title={t.types} sub={t.typesSub}>
           <LeaveTypes types={data.types} canManage={can.manage} onOpen={setOpen} />
           <div className="mt-3 empty:hidden">
             <CopyBranch branches={others.data} body={c.copyBranch.body} pending={pending} onCopy={async (fromSchoolId) => Boolean(await save(() => copyFrom.mutateAsync({ ...scope, fromSchoolId }), c.copyBranch.done))} />

@@ -119,5 +119,7 @@ run once at the end of the walk, not after every change: **still to run**.
 
 - [x] **41. One start time for every day and every teacher** (owner). Schools run morning and day shifts, and some days
       start early. Now teachers' times come from the published timetable, a weekday can start at another time, and
-      one or many people can have times of their own (ADR-137, migration 0109). Web and phone. The phone screens and
-      the publish notice haven't been looked at on screen yet.
+      one or many people can have times of their own (ADR-137, migration 0109). Web and phone. The publish notice
+      hasn't been looked at on screen yet.
+- [x] **42. Setup's Start times and Leave types opened the top of a long page**, and the phone hid start times until
+      check-in was on. Setup now opens at the right part, and the phone always shows them.

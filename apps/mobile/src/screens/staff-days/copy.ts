@@ -416,7 +416,7 @@ export const staffDaysCopy = {
     openMap: "See it in Maps",
     accuracy: (m: number) => `Your phone is only sure to about ${metres(m)}. Step outside and try again.`,
     small: "Phones can be 50 m off indoors, so keep the area generous.",
-    late: "Late",
+    late: "Start times",
     teachingStarts: "Day starts, teaching",
     officeStarts: "Day starts, office",
     spare: "Spare minutes",

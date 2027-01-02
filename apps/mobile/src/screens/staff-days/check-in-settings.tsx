@@ -141,45 +141,45 @@ function Body({ saved: stored, hasTimetable }: { saved: SettingsPage["checkIn"];
             )}
           </Section>
 
-          {saved.place ? (
-            <Section title={t.late}>
-              <CardBox>
-                <Toggle
-                  title={t.fromTimetable}
-                  sub={saved.teachersFromTimetable && !hasTimetable ? t.noTimetable : t.fromTimetableSub}
-                  value={saved.teachersFromTimetable}
-                  disabled={frozen}
-                  onChange={(next) => set({ teachersFromTimetable: next })}
-                  testID="from-timetable"
-                />
-              </CardBox>
-              <View style={styles.times}>
-                {GROUPS.map((g) => (
-                  <View key={g} style={styles.grow}>
-                    <TimeField
-                      label={g === "teaching" ? t.teachingStarts : t.officeStarts}
-                      value={saved.startsAt[g]}
-                      disabled={frozen}
-                      onChange={(v) => v !== saved.startsAt[g] && set({ startsAt: { ...saved.startsAt, [g]: v } })}
-                      testID={`starts-${g}`}
-                    />
-                  </View>
-                ))}
-              </View>
-              {byTimetable ? <Hint>{t.stillUsed}</Hint> : null}
-              <CardBox style={styles.more}>
-                {GROUPS.map((g) => (
-                  <Line key={g} title={c.times.byDay[g]} sub={otherDays(saved.dayStarts[g], saved.startsAt[g])} onPress={frozen ? undefined : () => setDays(g)} testID={`days-${g}`} />
-                ))}
-                <Line last title={c.times.title} onPress={() => router.push("/staff-days/times")} testID="everyones-times" />
-              </CardBox>
-              <Label text={t.spare} right={oneTime ? t.lateAfter(formatClock(plusMinutes(saved.startsAt.teaching, saved.spareMinutes))) : t.lateAfterDue(saved.spareMinutes)} />
-              <Pills label={t.spare} disabled={frozen} value={String(saved.spareMinutes)} onChange={(n) => set({ spareMinutes: Number(n) })} options={[...new Set([...SPARE, saved.spareMinutes])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} testIDPrefix="spare" />
-            </Section>
-          ) : null}
           <Hint>{t.noOut}</Hint>
         </>
       ) : null}
+
+      <Section title={t.late}>
+        <CardBox>
+          <Toggle
+            title={t.fromTimetable}
+            sub={saved.teachersFromTimetable && !hasTimetable ? t.noTimetable : t.fromTimetableSub}
+            value={saved.teachersFromTimetable}
+            disabled={frozen}
+            onChange={(next) => set({ teachersFromTimetable: next })}
+            testID="from-timetable"
+          />
+        </CardBox>
+        <View style={styles.times}>
+          {GROUPS.map((g) => (
+            <View key={g} style={styles.grow}>
+              <TimeField
+                label={g === "teaching" ? t.teachingStarts : t.officeStarts}
+                value={saved.startsAt[g]}
+                disabled={frozen}
+                onChange={(v) => v !== saved.startsAt[g] && set({ startsAt: { ...saved.startsAt, [g]: v } })}
+                testID={`starts-${g}`}
+              />
+            </View>
+          ))}
+        </View>
+        {byTimetable ? <Hint>{t.stillUsed}</Hint> : null}
+        <CardBox style={styles.more}>
+          {GROUPS.map((g) => (
+            <Line key={g} title={c.times.byDay[g]} sub={otherDays(saved.dayStarts[g], saved.startsAt[g])} onPress={frozen ? undefined : () => setDays(g)} testID={`days-${g}`} />
+          ))}
+          <Line last title={c.times.title} onPress={() => router.push("/staff-days/times")} testID="everyones-times" />
+        </CardBox>
+        <Label text={t.spare} right={oneTime ? t.lateAfter(formatClock(plusMinutes(saved.startsAt.teaching, saved.spareMinutes))) : t.lateAfterDue(saved.spareMinutes)} />
+        <Pills label={t.spare} disabled={frozen} value={String(saved.spareMinutes)} onChange={(n) => set({ spareMinutes: Number(n) })} options={[...new Set([...SPARE, saved.spareMinutes])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} testIDPrefix="spare" />
+        {saved.way === "off" ? <Hint>{c.times.checkInOff}</Hint> : null}
+      </Section>
       {days ? <DaysSheet group={days} checkIn={stored} onClose={() => setDays(null)} /> : null}
       {trouble ? <LocationHelp why={trouble} onClose={() => setTrouble(null)} onAgain={() => (setTrouble(null), void findHere())} /> : null}
     </>
