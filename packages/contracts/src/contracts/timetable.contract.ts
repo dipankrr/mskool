@@ -99,6 +99,15 @@ export const saveTimetableResultSchema = z.object({ revision: z.number().int(), 
 const teachingFact = z.object({ sectionId: z.uuid(), subjectId: z.uuid(), staffId: z.uuid() });
 const assignmentFact = teachingFact.extend({ assignmentId: z.uuid() });
 
+/** A teacher who would be due at another time, for schools where staff check in on their phones (ADR-137). */
+const staffDueChange = z.object({
+  staffId: z.uuid(),
+  name: z.string(),
+  /** 0 = Monday, like the timetable. Times are "HH:MM". */
+  days: z.array(z.object({ weekday: z.number().int(), before: z.string(), after: z.string() })),
+});
+export type StaffDueChange = z.infer<typeof staffDueChange>;
+
 export const timetablePublishCheckSchema = z.object({
   clashes: z.number().int(),
   emptyPeriods: z.number().int(),
@@ -111,6 +120,7 @@ export const timetablePublishCheckSchema = z.object({
   left: z.array(assignmentFact),
   /** Assigned, with no periods. Shown, never blocking. */
   idle: z.array(assignmentFact),
+  dueChanges: z.array(staffDueChange),
 });
 export type TimetablePublishCheck = z.infer<typeof timetablePublishCheckSchema>;
 

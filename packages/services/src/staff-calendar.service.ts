@@ -21,6 +21,8 @@ import { inBranch, type Branch, type Tx } from "./payroll-store";
 import { refuse } from "./service-error";
 import { suspendedOn } from "./staff-breaks";
 import { PersonDays, dayRule, groupWeekOn, leaveYearOf, leaveYearStart, type Calendar, type Group, type Week } from "./staff-attendance-maths";
+import { dueWeeks } from "./staff-start-times-store";
+import { tidyStarts } from "./staff-start-times";
 import { checkInSettingsOf } from "./staff-check-in.service";
 import { attendanceSettings, bare, calendarOf, dayShift, inAttendance, openBook, staffBranch, startedSettings, type Book } from "./staff-attendance-store";
 
@@ -82,6 +84,7 @@ export class StaffCalendarService {
     const b = staffBranch(scope);
     const today = todayInIst();
     const [book, first] = await Promise.all([openBook(db, b, userId, { from: today, to: today }), this.firstUse(db, b)]);
+    const due = await dueWeeks(db, b, book, today);
     return {
       startsOn: book.settings.startsOn,
       canMoveStart: first === null,
@@ -92,10 +95,11 @@ export class StaffCalendarService {
         .filter((p) => !p.leftOn || p.leftOn >= today)
         .map((p) => {
           const own = p.profiles.find((x) => x.from <= today);
-          return { ...bare(p, today), week: own?.weekdays ? [...own.weekdays] : null, groupChosen: Boolean(own?.group) };
+          return { ...bare(p, today), week: own?.weekdays ? [...own.weekdays] : null, groupChosen: Boolean(own?.group), starts: own?.starts ? [...own.starts] : null, due: due.of(p.staffId) };
         }),
       types: book.types,
       checkIn: checkInSettingsOf(book.settings),
+      hasTimetable: due.hasTimetable,
     };
   }
 
@@ -262,6 +266,7 @@ export class StaffCalendarService {
       const next = {
         group: input.group === undefined ? (now?.group ?? null) : input.group,
         weekdays: input.weekdays === undefined ? (now?.weekdays ? [...now.weekdays] : null) : input.weekdays,
+        starts: now?.starts ? [...now.starts] : null,
         setBy: userId,
         schoolId: b.schoolId,
       };
@@ -270,6 +275,31 @@ export class StaffCalendarService {
         .values({ ...b, staffId: input.staffId, effectiveFrom: today, ...next })
         .onConflictDoUpdate({ target: [staffWorkProfiles.staffId, staffWorkProfiles.effectiveFrom], set: next });
       return OK;
+    });
+  }
+
+  /** The same start times for everyone ticked, or back to what the school uses (null). Their group and week stay. */
+  async setStarts(scope: DataScope, userId: string, input: { staffIds: readonly string[]; starts: readonly (string | null)[] | null }) {
+    const b = staffBranch(scope);
+    return inAttendance(b, async (tx) => {
+      const today = todayInIst();
+      const staffIds = [...new Set(input.staffIds)];
+      const book = await openBook(tx, b, userId, { from: today, to: today, staffIds });
+      if (book.people.length !== staffIds.length) throw refuse("NOT_FOUND", "Someone you ticked isn't on this branch's staff any more. Open the list again.");
+      const starts = tidyStarts(input.starts);
+      await tx
+        .insert(staffWorkProfiles)
+        .values(
+          book.people.map((p) => {
+            const now = p.profiles.find((x) => x.from <= today);
+            return { ...b, staffId: p.staffId, effectiveFrom: today, group: now?.group ?? null, weekdays: now?.weekdays ? [...now.weekdays] : null, starts, setBy: userId };
+          }),
+        )
+        .onConflictDoUpdate({
+          target: [staffWorkProfiles.staffId, staffWorkProfiles.effectiveFrom],
+          set: { starts, setBy: userId, schoolId: b.schoolId, updatedAt: new Date() },
+        });
+      return { changed: staffIds.length };
     });
   }
 

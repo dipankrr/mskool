@@ -48,6 +48,7 @@ import { assignmentService } from "./assignment.service";
 import { coversOn } from "./timetable-cover.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
+import { dueChanges } from "./staff-start-times-store";
 import {
   branchOf,
   deleteCells,
@@ -318,6 +319,7 @@ export class TimetableService {
       blankSectionIds: active.filter((id) => !filled.has(id)),
       blockers,
       ...plan,
+      dueChanges: draft ? await dueChanges(db, b, { academicYearId, effectiveFrom, setup, lessons }) : [],
     };
   }
 

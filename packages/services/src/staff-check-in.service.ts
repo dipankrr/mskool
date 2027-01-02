@@ -10,11 +10,13 @@ import { todayInIst } from "./enrollment-status";
 import { monthEnd, monthStart } from "./payroll-maths";
 import { inBranch, type Branch } from "./payroll-store";
 import { refuse } from "./service-error";
-import { groupOn, leaveYearOf, ruleFor, totalsOf } from "./staff-attendance-maths";
+import { leaveYearOf, ruleFor, totalsOf } from "./staff-attendance-maths";
 import { attendanceSettings, dayShift, inAttendance, openBook, shownTypes, staffBranch, staffOfUser, startedSettings, writeMarks, type Book } from "./staff-attendance-store";
 import { staffAttendanceService } from "./staff-attendance.service";
 import { MAX_ACCURACY, SENT_LATER_AFTER_MS, dayOfTap, lateBy, metresBetween, reasonsFor } from "./staff-check-in-maths";
 import { checkInsOn, otherOwnerOf, phoneOf, setPhone, toCheckIn } from "./staff-check-in-store";
+import { dueFor, startRulesOf } from "./staff-start-times-store";
+import { tidyStarts } from "./staff-start-times";
 import { staffLeaveService } from "./staff-leave.service";
 import { notificationService } from "./notify/notification.service";
 import { fullName } from "./portal-child";
@@ -22,16 +24,17 @@ import { fullName } from "./portal-child";
 /** How long a tap can wait on a phone with no network. After this the office marks the day. */
 const OLDEST_TAP_DAYS = 7;
 const OK = { ok: true as const };
-const short = (clock: string) => clock.slice(0, 5);
 
 type Settings = Book["settings"];
-const startOf = (s: Settings, group: "teaching" | "office") => (group === "teaching" ? s.teachingStartsAt : s.officeStartsAt);
+const weekOfStarts = (starts: (string | null)[] | null) => starts ?? Array<string | null>(7).fill(null);
 
 export const checkInSettingsOf = (s: Settings): CheckInSettings => ({
   way: s.checkInWay,
   place: s.placeLat !== null && s.placeLng !== null ? { lat: s.placeLat, lng: s.placeLng } : null,
   radius: s.placeRadius,
-  startsAt: { teaching: short(s.teachingStartsAt), office: short(s.officeStartsAt) },
+  startsAt: startRulesOf(s).startsAt,
+  dayStarts: { teaching: weekOfStarts(s.teachingDayStarts), office: weekOfStarts(s.officeDayStarts) },
+  teachersFromTimetable: s.teachersFromTimetable,
   spareMinutes: s.spareMinutes,
 });
 
@@ -59,16 +62,14 @@ export class StaffCheckInService {
     if (state.kind === "out" && date >= book.settings.startsOn) return null;
     const rule = ruleFor(book.cal, days.person, date);
     const s = book.settings;
+    const due = s.checkInWay === "off" || me.suspended || date < s.startsOn ? null : await dueFor(db, me.branch, book, me.staffId, date);
     return {
       today: date,
       startsOn: s.startsOn,
       state,
       off: { off: rule.off, name: rule.name },
       leaveName: book.allTypes.find((t) => t.id === state.typeId)?.name ?? null,
-      checkIn:
-        s.checkInWay === "off" || me.suspended || date < s.startsOn
-          ? null
-          : { way: s.checkInWay, startsAt: short(startOf(s, groupOn(days.person, date))), spareMinutes: s.spareMinutes },
+      checkIn: due && { way: s.checkInWay, startsAt: due.at, startsFrom: due.from, spareMinutes: s.spareMinutes },
       latest: checkIns.get(me.staffId) ?? null,
     };
   }
@@ -156,11 +157,12 @@ export class StaffCheckInService {
       // A tap kept on the phone can't be asked about any more, so it goes to the office as it is.
       if (open && reasons.includes("far") && !input.evenIfFar && !sentLater) return { checkIn: null, distance };
       const state = !open ? "noted" : reasons.length > 0 || s.checkInWay === "office" ? "waiting" : "counted";
-      const lateMinutes = day === "off" ? null : lateBy(at, startOf(s, groupOn(days.person, date)), s.spareMinutes);
+      const due = day === "off" ? null : await dueFor(tx, b, book, staffId, date);
+      const lateMinutes = due && lateBy(at, due.at, s.spareMinutes);
       const phone = { phoneId: input.phoneId, phoneName: input.phoneName || null };
       const [row] = await tx
         .insert(staffCheckIns)
-        .values({ ...b, staffId, date, tappedAt: at, tapId: input.tapId, distance, accuracy: Math.round(input.accuracy), ...phone, phoneOwnerId, reasons, note: input.note || null, lateMinutes, state })
+        .values({ ...b, staffId, date, tappedAt: at, tapId: input.tapId, distance, accuracy: Math.round(input.accuracy), ...phone, phoneOwnerId, reasons, note: input.note || null, lateMinutes, startsAt: due?.at, startsFrom: due?.from, state })
         .returning();
       if (state === "waiting") {
         const [who] = await tx
@@ -282,6 +284,8 @@ export class StaffCheckInService {
           ...(input.place ? { placeLat: input.place.lat, placeLng: input.place.lng } : {}),
           ...(input.radius ? { placeRadius: input.radius } : {}),
           ...(input.startsAt ? { teachingStartsAt: input.startsAt.teaching, officeStartsAt: input.startsAt.office } : {}),
+          ...(input.dayStarts ? { teachingDayStarts: tidyStarts(input.dayStarts.teaching), officeDayStarts: tidyStarts(input.dayStarts.office) } : {}),
+          ...(input.teachersFromTimetable !== undefined ? { teachersFromTimetable: input.teachersFromTimetable } : {}),
           ...(input.spareMinutes !== undefined ? { spareMinutes: input.spareMinutes } : {}),
         })
         .where(inBranch(staffAttendanceSettings, b));

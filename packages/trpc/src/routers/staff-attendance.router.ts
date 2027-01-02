@@ -15,6 +15,7 @@ import {
   setGroupWeekInput,
   setStaffDaysInput,
   setStaffProfileInput,
+  setStaffStartsInput,
   staffAttendanceInfoSchema,
   staffAttendanceSettingsPageSchema,
   staffCalendarPreviewInput,
@@ -174,8 +175,8 @@ export const staffAttendanceRouter = router({
     updateCheckIn: manage()
       .input(updateCheckInInput)
       .output(ok)
-      .mutation(({ ctx, input: { way, place, radius, startsAt, spareMinutes } }) =>
-        staffCheckInService.updateSettings(ctx.scope, { way, place, radius, startsAt, spareMinutes }),
+      .mutation(({ ctx, input: { way, place, radius, startsAt, dayStarts, teachersFromTimetable, spareMinutes } }) =>
+        staffCheckInService.updateSettings(ctx.scope, { way, place, radius, startsAt, dayStarts, teachersFromTimetable, spareMinutes }),
       ),
     setGroupWeek: manage()
       .input(setGroupWeekInput)
@@ -185,6 +186,10 @@ export const staffAttendanceRouter = router({
       .input(setStaffProfileInput)
       .output(ok)
       .mutation(({ ctx, input }) => staffCalendarService.setProfile(ctx.scope, ctx.userId, input)),
+    setStarts: manage()
+      .input(setStaffStartsInput)
+      .output(changed)
+      .mutation(({ ctx, input }) => staffCalendarService.setStarts(ctx.scope, ctx.userId, input)),
     saveType: manage()
       .input(saveLeaveTypeInput)
       .output(ok)

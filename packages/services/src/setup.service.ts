@@ -89,7 +89,7 @@ async function currentSession(schoolId: string) {
 async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffAttendance" | "payroll">> {
   const [[att], [pay], [way], totals] = await Promise.all([
     db
-      .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay, teachingStartsAt: staffAttendanceSettings.teachingStartsAt, officeStartsAt: staffAttendanceSettings.officeStartsAt })
+      .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay, teachingStartsAt: staffAttendanceSettings.teachingStartsAt, officeStartsAt: staffAttendanceSettings.officeStartsAt, teachersFromTimetable: staffAttendanceSettings.teachersFromTimetable })
       .from(staffAttendanceSettings)
       .where(eq(staffAttendanceSettings.schoolId, schoolId)),
     db
@@ -120,7 +120,7 @@ async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffA
     }),
   ]);
   return {
-    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: totals.taken, calendarChanges: totals.changes, leaveTypes: totals.types, checkIn: att.way !== "off", teachingStartsAt: att.teachingStartsAt, officeStartsAt: att.officeStartsAt } : null,
+    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: totals.taken, calendarChanges: totals.changes, leaveTypes: totals.types, checkIn: att.way !== "off", teachingStartsAt: att.teachingStartsAt, officeStartsAt: att.officeStartsAt, teachersFromTimetable: att.teachersFromTimetable } : null,
     payroll: pay ? { ...pay, full: way?.way === "full", noSalary: totals.noSalary } : null,
   };
 }

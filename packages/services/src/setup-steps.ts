@@ -69,7 +69,7 @@ export type SetupFacts = {
   everyPeriod: boolean;
   timetable: "none" | "draft" | "published";
   /** Null until the office starts it. */
-  staffAttendance: { startsOn: string; leaveTakenPeople: number; calendarChanges: number; leaveTypes: number; checkIn: boolean; teachingStartsAt: string; officeStartsAt: string } | null;
+  staffAttendance: { startsOn: string; leaveTakenPeople: number; calendarChanges: number; leaveTypes: number; checkIn: boolean; teachingStartsAt: string; officeStartsAt: string; teachersFromTimetable: boolean } | null;
   payroll: { firstMonth: string; full: boolean; noSalary: number; dayBasis: "month" | "fixed_26" | "fixed_30"; dueDay: number } | null;
 };
 
@@ -551,7 +551,7 @@ export const SETUP_STEPS: StepDef[] = [
     module: "staffAttendance",
     title: "Start times",
     show: (f) => f.staffAttendance !== null,
-    base: (f) => ({ state: "def", fact: `Teachers by ${clock(f.staffAttendance!.teachingStartsAt)}, office staff by ${clock(f.staffAttendance!.officeStartsAt)}` }),
+    base: (f) => ({ state: "def", fact: `${f.timetable === "published" && f.staffAttendance!.teachersFromTimetable ? "Teachers from the timetable" : `Teachers by ${clock(f.staffAttendance!.teachingStartsAt)}`}, office staff by ${clock(f.staffAttendance!.officeStartsAt)}` }),
   },
   {
     key: "staffAttendance.checkIn",

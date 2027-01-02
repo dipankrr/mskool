@@ -135,7 +135,7 @@ describe("setup steps", () => {
 
 describe("setup steps: staff attendance and payroll", () => {
   const withStaff = { ...empty, staffCount: 3 };
-  const att = { startsOn: "2026-11-02", leaveTakenPeople: 0, calendarChanges: 0, leaveTypes: 3, checkIn: false, teachingStartsAt: "09:00:00", officeStartsAt: "13:30:00" };
+  const att = { startsOn: "2026-11-02", leaveTakenPeople: 0, calendarChanges: 0, leaveTypes: 3, checkIn: false, teachingStartsAt: "09:00:00", officeStartsAt: "13:30:00", teachersFromTimetable: true };
   const pay = { firstMonth: "2026-11", full: true, noSalary: 2, dayBasis: "month" as const, dueDay: 1 };
   const group = (f: SetupFacts, m: string, skipped: string[] = []) => Object.values(byKey(f, skipped)).filter((s) => s.module === m);
 

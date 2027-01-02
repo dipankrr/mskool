@@ -22,6 +22,7 @@ export const toCheckIn = (r: CheckInRow, phoneOwner: string | null): StaffCheckI
   reasons: r.reasons as CheckInReason[],
   note: r.note,
   lateMinutes: r.lateMinutes,
+  due: r.startsAt && r.startsFrom ? { at: r.startsAt.slice(0, 5), from: r.startsFrom } : null,
   refusal: r.refusal,
 });
 
