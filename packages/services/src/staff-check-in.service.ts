@@ -14,7 +14,7 @@ import { leaveYearOf, ruleFor, totalsOf } from "./staff-attendance-maths";
 import { attendanceSettings, dayShift, inAttendance, openBook, shownTypes, staffBranch, staffOfUser, startedSettings, writeMarks, type Book } from "./staff-attendance-store";
 import { staffAttendanceService } from "./staff-attendance.service";
 import { MAX_ACCURACY, SENT_LATER_AFTER_MS, dayOfTap, lateBy, metresBetween, reasonsFor } from "./staff-check-in-maths";
-import { checkInsOn, otherOwnerOf, phoneOf, setPhone, toCheckIn } from "./staff-check-in-store";
+import { checkInsOn, otherOwnerOf, phoneOf, setPhone, toCheckIn, toDue } from "./staff-check-in-store";
 import { dueFor, startRulesOf } from "./staff-start-times-store";
 import { tidyStarts } from "./staff-start-times";
 import { staffLeaveService } from "./staff-leave.service";
@@ -81,13 +81,13 @@ export class StaffCheckInService {
     const [book, taps] = await Promise.all([
       openBook(db, me.branch, userId, { from, to, staffIds: [me.staffId] }),
       db
-        .select({ date: staffCheckIns.date, at: staffCheckIns.tappedAt })
+        .select({ date: staffCheckIns.date, at: staffCheckIns.tappedAt, startsAt: staffCheckIns.startsAt, startsFrom: staffCheckIns.startsFrom })
         .from(staffCheckIns)
         .where(and(eq(staffCheckIns.organizationId, organizationId), eq(staffCheckIns.staffId, me.staffId), between(staffCheckIns.date, from, to), ne(staffCheckIns.state, "refused"))),
     ]);
     const days = book.of(me.staffId);
     if (!days) return null;
-    const at = new Map(taps.map((t) => [t.date, t.at.toISOString()]));
+    const tapOn = new Map(taps.map((t) => [t.date, t]));
     const dates = datesBetween(from, to);
     const states = dates.map((d) => days.state(d));
     const today = book.cal.today;
@@ -98,7 +98,8 @@ export class StaffCheckInService {
       joinedOn: days.person.joinedOn,
       days: dates.map((date, i) => {
         const rule = ruleFor(book.cal, days.person, date);
-        return { date, state: states[i]!, off: rule.off, name: rule.name, checkedInAt: at.get(date) ?? null };
+        const tap = tapOn.get(date);
+        return { date, state: states[i]!, off: rule.off, name: rule.name, checkedInAt: tap?.at.toISOString() ?? null, due: tap ? toDue(tap) : null };
       }),
       totals: totalsOf(states),
       types: shownTypes(book),

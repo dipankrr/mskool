@@ -114,3 +114,10 @@ run once at the end of the walk, not after every change: **still to run**.
       the digits left, and a tick shows at 10.
 - [x] **10. Looked plain** (owner). Each step has its own icon and colour; "New here?" stands apart with a key.
 - [x] **11. The page jumped down when the joining code step opened**, leaving a blank strip. An old fault.
+
+## Start times (Setup, Staff attendance)
+
+- [x] **41. One start time for every day and every teacher** (owner). Schools run morning and day shifts, and some days
+      start early. Now teachers' times come from the published timetable, a weekday can start at another time, and
+      one or many people can have times of their own (ADR-137, migration 0109). Web and phone. The phone screens and
+      the publish notice haven't been looked at on screen yet.

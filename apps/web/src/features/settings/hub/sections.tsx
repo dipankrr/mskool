@@ -561,7 +561,7 @@ function StaffSection() {
           {way !== "off" ? (
             <Row id="place" kind="page" icon={MapPinIcon} label={r.place} value={s.checkIn.place ? r.placeSet(s.checkIn.radius) : t.notSet} warn={!s.checkIn.place} href="/staff/attendance/settings" />
           ) : null}
-          <Row id="startTimes" kind="page" icon={ClockIcon} label={r.startTimes} value={r.times(s.checkIn.startsAt.teaching, s.checkIn.startsAt.office, s.checkIn.spareMinutes)} href="/staff/attendance/settings" />
+          <Row id="startTimes" kind="page" icon={ClockIcon} label={r.startTimes} value={s.checkIn.teachersFromTimetable && s.hasTimetable ? r.timesTimetable(s.checkIn.startsAt.office, s.checkIn.spareMinutes) : r.times(s.checkIn.startsAt.teaching, s.checkIn.startsAt.office, s.checkIn.spareMinutes)} href="/staff/attendance/settings" />
         </Group>
       ) : null}
     </>

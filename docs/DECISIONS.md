@@ -5578,3 +5578,27 @@ picked on one class's one term or final at a time, and no screen offered it for 
 
 **Consequences.** Both result sums know the rule separately. `results-mixes` has it as a setting, so random schools
 meet it with every other one.
+
+## ADR-137 - When staff are due comes from the timetable
+
+**Status:** accepted 2027-01-02. Adds to ADR-090 and ADR-104. (135 and 136 are on `main`.)
+
+**Context.** Phone check-in knew one start time for teachers and one for office staff, the same every day. Many
+schools run a morning and a day shift, or come early on one or two days, and a teacher may do mornings on some days
+and days on others. The published timetable already says all of that.
+
+**Decision.** The first of these that has a time decides:
+
+1. **The person's own time**, for the weekdays that have one. Set for one or many people at once, from today on.
+2. **The published timetable**, for teachers, while "Take teachers' times from the timetable" is on (it starts on).
+   Due = when the shift starts for the sections they teach that day, not their own first period. With sections in
+   both shifts, the earlier. No periods that day: the shift they are in on most days, if it runs that day.
+3. **Their group's time**, with weekdays that differ. Office staff always start here.
+
+- **One check-in a day**, also for someone who does both shifts.
+- **A one-day cover never changes it**: nobody is late for a period given to them that morning.
+- **What decided is kept on the check-in** (`starts_at`, `starts_from`), so a later timetable or setting never
+  changes why someone was late.
+- **Publishing says whose time changes** before it happens, when phone check-in is on.
+
+**Consequences.** Migration 0109. Late still never cuts pay (rule A6). Nothing records going home.

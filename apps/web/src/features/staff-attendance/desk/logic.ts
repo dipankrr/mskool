@@ -1,6 +1,16 @@
 import { num, staffAttCopy as c } from "./copy";
 import type { DayPerson, LeaveType, StaffDayState, StaffMark } from "./data";
 
+/** The order every week is shown in. The server's weeks run from Sunday. */
+export const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0] as const;
+
+/** "Sat 7:30 am", or "Mon, Tue 6:30 am, Sat 7:30 am". Nothing for a week that says nothing. */
+export function sayStarts(starts: readonly (string | null)[], clock: (at: string) => string): string {
+  const at = new Map<string, string[]>();
+  for (const day of MONDAY_FIRST) if (starts[day]) at.set(starts[day], [...(at.get(starts[day]) ?? []), c.weekdays[day]!]);
+  return [...at].map(([time, days]) => `${days.join(", ")} ${clock(time)}`).join(", ");
+}
+
 /** What the marking page and the register work out for themselves. Pure, so it is tested. */
 
 /** The six marks a working day can have, in the order every screen shows them. */
@@ -172,12 +182,6 @@ export function pasteDays(
       }),
     );
   return { grid: next, cells };
-}
-
-/** "09:00" and 10 is "09:10". */
-export function addMinutes(time: string, add: number): string {
-  const total = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + add;
-  return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
 /**

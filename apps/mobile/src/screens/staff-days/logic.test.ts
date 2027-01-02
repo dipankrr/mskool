@@ -1,6 +1,6 @@
 import { hereWords } from "./here-card";
-import type { DayPerson, LeaveType, MyDay } from "./data";
-import { draftOf, firstDraft, firstType, isChange, plusMinutes, readDays, sortCheckIns, tally, weekText } from "./logic";
+import type { DayPerson, Due, LeaveType, MyDay } from "./data";
+import { draftOf, dueFrom, dueText, firstDraft, firstType, isChange, otherDays, plusMinutes, readDays, sharedStarts, sortCheckIns, tally, weekText } from "./logic";
 
 jest.mock("./use-check-in", () => ({ useCheckIn: jest.fn() }));
 jest.mock("../../lib/auth", () => ({ authClient: {} }));
@@ -46,13 +46,26 @@ describe("a day staff check in on their phones", () => {
 });
 
 describe("the card on their own Home", () => {
-  const checkIn = { way: "auto", startsAt: "09:00", spareMinutes: 10 } as const;
+  const checkIn = { way: "auto", startsAt: "09:00", startsFrom: "group", spareMinutes: 10 } as const;
   const day = (over: Partial<MyDay>) => ({ state: { kind: "unmarked" }, latest: null, checkIn, leaveName: null, off: { off: false, name: null }, ...over }) as MyDay;
   const tap = (state: string, refusal: string | null = null) => ({ id: "x", at: "2026-12-14T03:12:00Z", state, refusal, distance: 20, reasons: [], note: null }) as unknown as MyDay["latest"];
 
   it("asks while nothing is marked, and turns late after the spare minutes", () => {
     expect(hereWords(day({}), "09:10")).toMatchObject({ look: "ask", button: expect.any(String) });
     expect(hereWords(day({}), "09:11")).toMatchObject({ look: "late", button: expect.any(String) });
+  });
+  it("says why when the time isn't the one everyone has", () => {
+    const sub = (startsFrom: "group" | "own" | "timetable", now: string) => hereWords(day({ checkIn: { ...checkIn, startsFrom } }), now).sub;
+    expect(sub("group", "08:30")).toBe("The day starts at 9:00 am");
+    expect(sub("timetable", "08:30")).toBe("Starts 9:00 am, from the timetable");
+    expect(sub("own", "08:30")).toBe("Starts 9:00 am, your own time");
+    expect(sub("own", "09:30")).toBe("Started 9:00 am, your own time");
+  });
+  it("says when a late person was due, when that was kept", () => {
+    const late = { state: { kind: "late", minutes: 12 } } as const;
+    const latest = tap("counted")!;
+    expect(hereWords(day({ ...late, latest: { ...latest, due: { at: "08:30", from: "group" } } }), "09:30").sub).toBe("12 minutes late, due 8:30 am. Checked in at 8:42 am");
+    expect(hereWords(day({ ...late, latest: { ...latest, due: null } }), "09:30").sub).toBe("12 minutes late. Checked in at 8:42 am");
   });
   it("shows an answer with no button once the day is settled", () => {
     expect(hereWords(day({ state: { kind: "present" }, latest: tap("counted") }), "09:30").button).toBeNull();
@@ -71,5 +84,31 @@ describe("the card on their own Home", () => {
   });
   it("adds minutes to a time", () => {
     expect(plusMinutes("09:55", 10)).toBe("10:05");
+  });
+});
+
+describe("start times", () => {
+  /** Sunday first. */
+  const week = (...xs: (string | null)[]) => xs.map((x): Due | null => (x ? { at: x.slice(1), from: ({ o: "own", t: "timetable", g: "group" } as const)[x[0] as "o" | "t" | "g"] } : null));
+
+  it("says the days that differ from the usual time", () => {
+    expect(otherDays([null, null, null, null, null, null, null], "09:00")).toBe("Same every day");
+    expect(otherDays([null, "09:00", null, null, null, null, "07:30"], "09:00")).toBe("Sat 7:30 am");
+    expect(otherDays(["08:00", null, "10:30", "10:30", null, null, "07:30"], "09:00")).toBe("Tue and Wed 10:30 am, Sat 7:30 am, Sun 8:00 am");
+  });
+  it("says someone's week in one line, and where it comes from", () => {
+    const shift = week(null, "t06:30", "t06:30", "t06:30", "t06:30", "t06:30", "t06:30");
+    expect([dueText(shift), dueFrom(shift)]).toEqual(["6:30 am", "From the timetable"]);
+    const mixed = week(null, "t06:30", "o10:30", "o10:30", "t06:30", "t06:30", "t06:30");
+    expect([dueText(mixed), dueFrom(mixed)]).toEqual(["6:30 am, Tue and Wed 10:30 am", "Own time and timetable"]);
+    const three = week("g09:00", "t06:30", "o10:30", null, null, null, null);
+    expect(dueFrom(three)).toBe("Own time, timetable and school's time");
+    expect([dueText(week(null, null, null, null, null, null, null)), dueFrom(week(null))]).toEqual(["No working days", null]);
+  });
+  it("fills the sheet only with times everyone ticked already has", () => {
+    const own = [null, "09:45", null, null, null, null, null];
+    expect(sharedStarts([{ starts: own }, { starts: [...own] }])).toEqual(own);
+    expect(sharedStarts([{ starts: own }, { starts: null }])).toBeNull();
+    expect(sharedStarts([{ starts: null }])).toBeNull();
   });
 });

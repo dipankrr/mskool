@@ -9,6 +9,7 @@ import { useAhead } from "@/hooks/use-ahead";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { StartTimesSetting } from "./start-times";
 import { CheckInSetting } from "./check-in-setting";
 import { num, staffAttCopy as c } from "./copy";
 import { GROUPS, dayFull, useAttScope, useSave, type Group, type LeaveType, type SettingsPage } from "./data";
@@ -92,6 +93,10 @@ function SettingsBody({ data: stored }: { data: SettingsPage }) {
       <Card>
         <Row title={c.checkIn.title} sub={c.checkIn.sub}>
           <CheckInSetting saved={data.checkIn} />
+        </Row>
+
+        <Row title={c.times.title} sub={c.times.sub}>
+          <StartTimesSetting data={stored} />
         </Row>
 
         <Row title={t.week} sub={t.weekSub}>

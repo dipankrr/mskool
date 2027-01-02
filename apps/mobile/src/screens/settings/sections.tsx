@@ -695,7 +695,7 @@ function StaffSection() {
             kind="page"
             icon="clock"
             label="Start times"
-            value={`${s.checkIn.startsAt.teaching} · ${s.checkIn.startsAt.office} · ${s.checkIn.spareMinutes} min grace`}
+            value={`${s.checkIn.teachersFromTimetable && s.hasTimetable ? "Timetable" : s.checkIn.startsAt.teaching} · ${s.checkIn.startsAt.office} · ${s.checkIn.spareMinutes} min grace`}
             onPress={go("/staff-days/check-in")}
           />
         </Group>

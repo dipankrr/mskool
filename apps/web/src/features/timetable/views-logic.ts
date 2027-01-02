@@ -110,3 +110,14 @@ export function shiftsOn(board: Board, date: string, weekday: number): Shift[] {
     return [{ id: t.id, name: t.name, ownerIds, lo, hi, heads }];
   });
 }
+
+/** Days whose start moves the same way, told together. */
+export function dueRuns(days: readonly { weekday: number; before: string; after: string }[]): { weekdays: number[]; before: string; after: string }[] {
+  const out = new Map<string, { weekdays: number[]; before: string; after: string }>();
+  for (const { weekday, before, after } of days) {
+    const run = out.get(`${before}|${after}`);
+    if (run) run.weekdays.push(weekday);
+    else out.set(`${before}|${after}`, { weekdays: [weekday], before, after });
+  }
+  return [...out.values()];
+}

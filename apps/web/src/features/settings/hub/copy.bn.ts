@@ -172,6 +172,7 @@ export const hubCopyBn: Translation<HubCopyEn> = {
     place: "স্কুলের জায়গা",
     placeSet: (m) => `সেট করা · ${m} মিটার`,
     startTimes: "শুরুর সময়",
+    timesTimetable: (b, g) => `টিচার রুটিন থেকে · অফিস ${b} · ${g} মিনিট ছাড়`,
     times: (a, b, g) => `টিচার ${a} · অফিস ${b} · ${g} মিনিট ছাড়`,
     payDue: "বেতনের দিন",
     payDueOn: (n) => `পরের মাসের ${n} তারিখ`,

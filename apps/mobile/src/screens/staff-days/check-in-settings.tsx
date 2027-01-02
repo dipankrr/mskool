@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
+import { router } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
 import { ErrorCard } from "../../components/error-card";
@@ -13,13 +14,14 @@ import { whereAmI } from "../../lib/where-am-i";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { staffDaysCopy as c } from "./copy";
-import { useAttScope, useSave } from "./data";
-import type { SettingsPage } from "./data";
-import { plusMinutes } from "./logic";
+import { GROUPS, useAttScope, useSave } from "./data";
+import type { Group, SettingsPage } from "./data";
+import { otherDays, plusMinutes } from "./logic";
 import { LocationHelp } from "./location-help";
 import type { LocationTrouble } from "./location-help";
 import { AttendanceReady, Frame } from "./ready";
-import { Big, CardBox, Hint, Label, Option, Pills, Refusal, Section, SmallButton, Toggle } from "./ui";
+import { DaysSheet } from "./time-sheets";
+import { Big, CardBox, Hint, Label, Line, Option, Pills, Refusal, Section, SmallButton, Toggle } from "./ui";
 
 const t = c.checkInSettings;
 const RADII = [100, 150, 200, 300];
@@ -43,13 +45,13 @@ export function CheckInSettingsScreen() {
 function Loader() {
   const { scope } = useAttScope();
   const page = trpc.staffAttendance.settings.page.useQuery(scope);
-  if (page.data) return <Body saved={page.data.checkIn} />;
+  if (page.data) return <Body saved={page.data.checkIn} hasTimetable={page.data.hasTimetable} />;
   return page.error ? <ErrorCard cause={page.error} onRetry={() => void page.refetch()} /> : <Skeleton height={420} />;
 }
 
 type Change = Partial<SettingsPage["checkIn"]>;
 
-function Body({ saved: stored }: { saved: SettingsPage["checkIn"] }) {
+function Body({ saved: stored, hasTimetable }: { saved: SettingsPage["checkIn"]; hasTimetable: boolean }) {
   const { scope, can } = useAttScope();
   const update = trpc.staffAttendance.settings.updateCheckIn.useMutation();
   const { pending, error, setError, save } = useSave();
@@ -59,7 +61,10 @@ function Body({ saved: stored }: { saved: SettingsPage["checkIn"] }) {
   const [turningOn, setTurningOn] = useState(false);
   const [finding, setFinding] = useState(false);
   const [trouble, setTrouble] = useState<LocationTrouble | null>(null);
+  const [days, setDays] = useState<Group | null>(null);
   const on = saved.way !== "off" || turningOn;
+  const byTimetable = saved.teachersFromTimetable && hasTimetable;
+  const oneTime = !byTimetable && saved.dayStarts.teaching.every((s) => s === null || s === saved.startsAt.teaching);
   const set = (change: Change) => {
     void showWhile(
       change,
@@ -138,8 +143,18 @@ function Body({ saved: stored }: { saved: SettingsPage["checkIn"] }) {
 
           {saved.place ? (
             <Section title={t.late}>
+              <CardBox>
+                <Toggle
+                  title={t.fromTimetable}
+                  sub={saved.teachersFromTimetable && !hasTimetable ? t.noTimetable : t.fromTimetableSub}
+                  value={saved.teachersFromTimetable}
+                  disabled={frozen}
+                  onChange={(next) => set({ teachersFromTimetable: next })}
+                  testID="from-timetable"
+                />
+              </CardBox>
               <View style={styles.times}>
-                {(["teaching", "office"] as const).map((g) => (
+                {GROUPS.map((g) => (
                   <View key={g} style={styles.grow}>
                     <TimeField
                       label={g === "teaching" ? t.teachingStarts : t.officeStarts}
@@ -151,13 +166,21 @@ function Body({ saved: stored }: { saved: SettingsPage["checkIn"] }) {
                   </View>
                 ))}
               </View>
-              <Label text={t.spare} right={t.lateAfter(formatClock(plusMinutes(saved.startsAt.teaching, saved.spareMinutes)))} />
+              {byTimetable ? <Hint>{t.stillUsed}</Hint> : null}
+              <CardBox style={styles.more}>
+                {GROUPS.map((g) => (
+                  <Line key={g} title={c.times.byDay[g]} sub={otherDays(saved.dayStarts[g], saved.startsAt[g])} onPress={frozen ? undefined : () => setDays(g)} testID={`days-${g}`} />
+                ))}
+                <Line last title={c.times.title} onPress={() => router.push("/staff-days/times")} testID="everyones-times" />
+              </CardBox>
+              <Label text={t.spare} right={oneTime ? t.lateAfter(formatClock(plusMinutes(saved.startsAt.teaching, saved.spareMinutes))) : t.lateAfterDue(saved.spareMinutes)} />
               <Pills label={t.spare} disabled={frozen} value={String(saved.spareMinutes)} onChange={(n) => set({ spareMinutes: Number(n) })} options={[...new Set([...SPARE, saved.spareMinutes])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} testIDPrefix="spare" />
             </Section>
           ) : null}
           <Hint>{t.noOut}</Hint>
         </>
       ) : null}
+      {days ? <DaysSheet group={days} checkIn={stored} onClose={() => setDays(null)} /> : null}
       {trouble ? <LocationHelp why={trouble} onClose={() => setTrouble(null)} onAgain={() => (setTrouble(null), void findHere())} /> : null}
     </>
   );
@@ -185,6 +208,7 @@ const styles = StyleSheet.create({
   places: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },
   noPlace: { gap: spacing.sm, marginTop: spacing.lg, paddingHorizontal: spacing.xs },
   times: { flexDirection: "row", gap: spacing.sm },
+  more: { marginTop: spacing.md },
   map: { height: 168, borderRadius: radius.lg + 2, backgroundColor: "#E3E6ED", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   road: { position: "absolute", left: 0, right: 0, bottom: 38, height: 12, backgroundColor: colors.surface },
   lane: { position: "absolute", top: 0, bottom: 0, right: 64, width: 12, backgroundColor: colors.surface },

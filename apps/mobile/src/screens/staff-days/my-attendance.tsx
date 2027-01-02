@@ -7,7 +7,7 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
-import { todayIso } from "../../lib/format";
+import { formatClock, todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
@@ -89,7 +89,7 @@ export function MyAttendanceScreen() {
       )}
       {day && tapped && data ? (
         <Sheet title={dayName(day.date)} sub={tapped.state.kind === "off" && tapped.name ? tapped.name : describe(tapped.state, data.types)} onClose={() => setDay(null)} footer={<Big title={c.close} tone="plain" onPress={() => setDay(null)} />}>
-          {tapped.checkedInAt ? <Hint>{t.checkedIn(timeOf(tapped.checkedInAt))}</Hint> : null}
+          {tapped.checkedInAt ? <Hint>{t.checkedIn(timeOf(tapped.checkedInAt)) + (tapped.state.kind === "late" && tapped.due ? `, ${c.due(formatClock(tapped.due.at))}` : "")}</Hint> : null}
         </Sheet>
       ) : null}
     </ScreenFrame>

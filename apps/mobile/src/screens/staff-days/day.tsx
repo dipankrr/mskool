@@ -10,7 +10,7 @@ import { useConnection } from "../../lib/connection";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
-import { isIsoDate } from "../../lib/format";
+import { formatClock, isIsoDate } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, radius, shadow, spacing } from "../../theme/tokens";
@@ -668,13 +668,14 @@ function StateList({ title, people, types, onOpen }: { title: string; people: re
         {people.map((p, i) => {
           const at = p.checkIn && p.checkIn.state !== "refused" ? c.check.at(timeOf(p.checkIn.at), metres(p.checkIn.distance)) : null;
           const plain = p.state.kind === "present";
+          const due = p.state.kind === "late" && p.checkIn?.due ? `, ${c.due(formatClock(p.checkIn.due.at))}` : "";
           return (
             <Line
               key={p.staffId}
               last={i === people.length - 1}
               leading={<Face name={p.name} group={p.group} />}
               title={p.name}
-              sub={[plain ? null : describe(p.state, types), at].filter(Boolean).join(" · ") || jobOf(p)}
+              sub={[plain ? null : describe(p.state, types) + due, at].filter(Boolean).join(" · ") || jobOf(p)}
               subTone={p.state.kind === "late" ? colors.tone.caution.fg : undefined}
               onPress={onOpen ? () => onOpen(p.staffId) : undefined}
             />

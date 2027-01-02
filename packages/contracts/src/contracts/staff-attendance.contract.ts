@@ -341,7 +341,7 @@ export const myStaffMonthSchema = z.object({
   today: z.string(),
   startsOn: z.string(),
   joinedOn: z.string().nullable(),
-  days: z.array(z.object({ date: z.string(), state: staffDayStateSchema, off: z.boolean(), name: z.string().nullable(), checkedInAt: z.string().nullable() })),
+  days: z.array(z.object({ date: z.string(), state: staffDayStateSchema, off: z.boolean(), name: z.string().nullable(), checkedInAt: z.string().nullable(), due: staffDueSchema.nullable() })),
   totals: z.object({ worked: z.number(), leave: z.number(), unpaid: z.number(), late: z.number(), unmarked: z.number() }),
   types: z.array(staffLeaveTypeSchema),
   balances: z.array(leaveBalanceSchema),

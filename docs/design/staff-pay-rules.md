@@ -66,7 +66,7 @@ One switch for the school, off at the start. When it is on, the school picks one
 | K7 | A fake-location app | If the phone reports one, the check-in waits with that reason. Some apps will not be caught. |
 | K8 | No network | The tap is kept and sent later, marked "sent later", and waits for the office. |
 | K9 | Location is off or unclear | Nothing is sent. The phone says how to turn it on, or to ask the office. |
-| K10 | Late | Each group has a start time and a few spare minutes. After that the check-in is Late, with the minutes. |
+| K10 | Late | Each person is due at a time (K21), with a few spare minutes. After that the check-in is Late, with the minutes from when they were due. |
 | K11 | Nobody checked in and nobody marked them | "Not marked", never absent by itself (A2). The office finishes the list. |
 | K12 | The office has already marked them | The office's mark stays. The check-in time shows beside it. |
 | K13 | On leave, or a day off, but they check in | It waits. Approving gives the leave day back (A4), or records "worked on a day off" (A7). |
@@ -77,6 +77,9 @@ One switch for the school, off at the start. When it is on, the school picks one
 | K18 | The person who approves checks in | They can approve their own, and the history shows it, as in A16 **(choice)**. |
 | K19 | What the school sees | The time, the distance and the phone. Location is read only at the tap, never in the background. |
 | K20 | Going home | Only arriving is recorded. Checking out comes later **(choice)**. |
+| K21 | When someone is due | Their own time for that weekday; else, for teachers, the start of the shift they teach in that day, from the published timetable; else their group's time for that weekday (ADR-137). |
+| K22 | Morning and day on one day | One check-in, counted from the morning. |
+| K23 | The timetable or a time changes later | Check-ins already made keep the time they were measured against. |
 
 ## 4. Leave
 

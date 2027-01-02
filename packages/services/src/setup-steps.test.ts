@@ -196,6 +196,16 @@ describe("setup steps: how the school runs", () => {
     expect(byKey({ ...ready, timetable: "draft" })["people.timetable"]!.fact).toBe("Started, not published yet");
     expect(byKey({ ...ready, timetable: "published" })["people.timetable"]).toMatchObject({ state: "done", later: false });
   });
+
+  it("says the timetable also sets when teachers are due, and start times follow it once published", () => {
+    const staffAttendance = { startsOn: "2026-11-02", leaveTakenPeople: 0, calendarChanges: 0, leaveTypes: 3, checkIn: true, teachingStartsAt: "09:00:00", officeStartsAt: "08:30:00", teachersFromTimetable: true };
+    const fact = (over: Partial<SetupFacts>, key: string) => byKey({ ...ready, staffAttendance, ...over })[key]!.fact;
+    expect(fact({}, "people.timetable")).toBe("Not made yet. It also sets when teachers are due");
+    expect(fact({ staffAttendance: { ...staffAttendance, checkIn: false } }, "people.timetable")).toBe("Not made yet. Your school can run without it");
+    expect(fact({}, "staffAttendance.startTimes")).toBe("Teachers by 9:00 am, office staff by 8:30 am");
+    expect(fact({ timetable: "published" }, "staffAttendance.startTimes")).toBe("Teachers from the timetable, office staff by 8:30 am");
+    expect(fact({ timetable: "published", staffAttendance: { ...staffAttendance, teachersFromTimetable: false } }, "staffAttendance.startTimes")).toBe("Teachers by 9:00 am, office staff by 8:30 am");
+  });
 });
 
 describe("setup steps: day-one questions", () => {

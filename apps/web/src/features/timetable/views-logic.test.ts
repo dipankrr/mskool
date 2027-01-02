@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { Board } from "@repo/contracts/timetable-board";
 import { putTogether, setGroupDates } from "@repo/contracts/timetable-edits";
-import { clashCells, clashStarts, freeSlots, freeTeachers, groupInTheWay, lanes, loads, newClashes, nextBoard, oncePerLesson, separateToday, shiftsOn, togetherClashes } from "./views-logic";
+import { clashCells, clashStarts, dueRuns, freeSlots, freeTeachers, groupInTheWay, lanes, loads, newClashes, nextBoard, oncePerLesson, separateToday, shiftsOn, togetherClashes } from "./views-logic";
 
 const day = (n: number, start: number, min = 40): TimetableDay => ({ start, rows: Array.from({ length: n }, () => ({ k: "P" as const, min })) });
 const week = (d: TimetableDay) => [d, d, d, d, d, d, null];
@@ -32,6 +32,14 @@ describe("a teacher's week", () => {
     // Morning runs 6:30 to 8:50, Senior from 8:00. The lesson is 8:00 to 8:40.
     expect(freeSlots(b, ["a", "m"], 0, b.placed(TODAY)).map((s) => s.a)).toEqual([390, 425, 520, 560, 600]);
   });
+});
+
+describe("start times that change on publishing", () => {
+  it("tells days that change the same way together", () =>
+    expect(dueRuns([{ weekday: 0, before: "09:00", after: "06:30" }, { weekday: 1, before: "09:00", after: "10:30" }, { weekday: 2, before: "09:00", after: "06:30" }])).toEqual([
+      { weekdays: [0, 2], before: "09:00", after: "06:30" },
+      { weekdays: [1], before: "09:00", after: "10:30" },
+    ]));
 });
 
 describe("the whole school", () => {

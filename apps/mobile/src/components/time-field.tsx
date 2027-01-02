@@ -37,6 +37,8 @@ export function TimeField({
   label,
   value,
   onChange,
+  placeholder = copy.forms.timeNotSet,
+  opensAt,
   help,
   error,
   disabled = false,
@@ -45,13 +47,17 @@ export function TimeField({
   label: string;
   value: string | null;
   onChange: (next: string) => void;
+  /** What an empty field says, when empty has a meaning of its own. */
+  placeholder?: string;
+  /** Where the picker starts when the field is empty. */
+  opensAt?: string;
   help?: string;
   error?: string;
   disabled?: boolean;
   testID?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const current = useMemo(() => timeToDate(value), [value]);
+  const current = useMemo(() => timeToDate(value ?? opensAt ?? null), [value, opensAt]);
   const hint = [error ?? help, copy.forms.timePickerHint]
     .filter(Boolean)
     .join(" ");
@@ -64,7 +70,7 @@ export function TimeField({
       <Pressable
         testID={testID}
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${value ? formatClock(value) : copy.forms.timeNotSet}`}
+        accessibilityLabel={`${label}, ${value ? formatClock(value) : placeholder}`}
         accessibilityHint={hint}
         accessibilityState={{ disabled }}
         disabled={disabled}
@@ -81,7 +87,7 @@ export function TimeField({
           color={value ? colors.ink : colors.muted}
           style={styles.value}
         >
-          {value ? formatClock(value) : copy.forms.timeNotSet}
+          {value ? formatClock(value) : placeholder}
         </ThemedText>
         <AppIcon name="clock" size={18} color={colors.muted} />
       </Pressable>

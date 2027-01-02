@@ -104,6 +104,8 @@ const clock = (time: string) => {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 };
 
+/** Staff check in on their phones, and the timetable would say when teachers are due (ADR-137). */
+const setsTeachersTimes = (f: SetupFacts) => Boolean(f.staffAttendance?.checkIn && f.staffAttendance.teachersFromTimetable);
 /** Attendance goes by the timetable, so the school can't leave it for later. */
 const needsTimetable = (f: SetupFacts) => f.everyPeriod || f.whoMarks === "timetable";
 
@@ -284,7 +286,7 @@ export const SETUP_STEPS: StepDef[] = [
         ? { state: "done", fact: "Published" }
         : f.timetable === "draft"
           ? { state: "todo", fact: "Started, not published yet" }
-          : { state: "todo", fact: needsTimetable(f) ? "Not made yet, and your attendance goes by it" : "Not made yet. Your school can run without it" },
+          : { state: "todo", fact: needsTimetable(f) ? "Not made yet, and your attendance goes by it" : setsTeachersTimes(f) ? "Not made yet. It also sets when teachers are due" : "Not made yet. Your school can run without it" },
   },
 
   // Fees
@@ -551,7 +553,11 @@ export const SETUP_STEPS: StepDef[] = [
     module: "staffAttendance",
     title: "Start times",
     show: (f) => f.staffAttendance !== null,
-    base: (f) => ({ state: "def", fact: `${f.timetable === "published" && f.staffAttendance!.teachersFromTimetable ? "Teachers from the timetable" : `Teachers by ${clock(f.staffAttendance!.teachingStartsAt)}`}, office staff by ${clock(f.staffAttendance!.officeStartsAt)}` }),
+    base: (f) => {
+      const office = clock(f.staffAttendance!.officeStartsAt);
+      const follows = f.timetable === "published" && f.staffAttendance!.teachersFromTimetable;
+      return { state: "def", fact: follows ? `Teachers from the timetable, office staff by ${office}` : `Teachers by ${clock(f.staffAttendance!.teachingStartsAt)}, office staff by ${office}` };
+    },
   },
   {
     key: "staffAttendance.checkIn",

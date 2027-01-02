@@ -191,6 +191,17 @@ export function weekdayShort(iso: string | null | undefined): string {
   return WEEKDAYS_SHORT[weekdayIndex(iso) ?? 0] ?? EMPTY_VALUE;
 }
 
+/** `Mon to Sat`, `Tue and Wed`, `Mon, Wed and Fri`. Days count from Monday, 0 to 6, in order. */
+export function weekdaySpan(days: readonly number[]): string {
+  const name = (d: number) => WEEKDAYS_SHORT[(d + 1) % 7] ?? EMPTY_VALUE;
+  const first = days[0];
+  const last = days.at(-1);
+  if (first === undefined || last === undefined) return EMPTY_VALUE;
+  if (days.length === 1) return name(first);
+  if (days.length > 2 && last - first === days.length - 1) return `${name(first)} to ${name(last)}`;
+  return `${days.slice(0, -1).map(name).join(", ")} and ${name(last)}`;
+}
+
 /** `October 2025` — the day picker's month header, from any date in it. */
 export function formatMonthLong(iso: string | null | undefined): string {
   if (!isIsoDate(iso)) return EMPTY_VALUE;

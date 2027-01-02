@@ -11,6 +11,8 @@ import type { CheckInReason } from "./staff-check-in-maths";
 export type CheckInRow = typeof staffCheckIns.$inferSelect;
 const owner = alias(staff, "phone_owner");
 
+export const toDue = (r: Pick<CheckInRow, "startsAt" | "startsFrom">) => (r.startsAt && r.startsFrom ? { at: r.startsAt.slice(0, 5), from: r.startsFrom } : null);
+
 export const toCheckIn = (r: CheckInRow, phoneOwner: string | null): StaffCheckIn => ({
   id: r.id,
   at: r.tappedAt.toISOString(),
@@ -22,7 +24,7 @@ export const toCheckIn = (r: CheckInRow, phoneOwner: string | null): StaffCheckI
   reasons: r.reasons as CheckInReason[],
   note: r.note,
   lateMinutes: r.lateMinutes,
-  due: r.startsAt && r.startsFrom ? { at: r.startsAt.slice(0, 5), from: r.startsFrom } : null,
+  due: toDue(r),
   refusal: r.refusal,
 });
 

@@ -7,7 +7,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { metres, staffAttCopy as c } from "./copy";
-import { jobLine, timeOf, useAttScope, useSave, type CheckIn, type DayPerson, type LeaveType } from "./data";
+import { clock, jobLine, timeOf, useAttScope, useSave, type CheckIn, type DayPerson, type LeaveType } from "./data";
 import { describe } from "./logic";
 import { Card, DeskDialog, Field, PersonCell, Tag, btn, inputClass } from "./ui";
 
@@ -36,7 +36,7 @@ function When({ checkIn }: { checkIn: CheckIn | null }) {
   return (
     <span className="text-[13.5px]">
       <b className="mr-2 font-semibold tabular-nums">{timeOf(checkIn.at)}</b>
-      <span className="text-[12.5px] text-muted-foreground">{[metres(checkIn.distance), checkIn.state === "waiting" && checkIn.lateMinutes ? t.late(checkIn.lateMinutes) : null].filter(Boolean).join(", ")}</span>
+      <span className="text-[12.5px] text-muted-foreground">{[metres(checkIn.distance), checkIn.state === "waiting" && checkIn.lateMinutes ? t.late(checkIn.lateMinutes) : null, checkIn.lateMinutes && checkIn.due ? t.due(clock(checkIn.due.at)) : null].filter(Boolean).join(", ")}</span>
     </span>
   );
 }

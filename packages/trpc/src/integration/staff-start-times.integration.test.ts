@@ -141,6 +141,8 @@ describe("publishing the timetable", () => {
     clock("2026-12-07T07:00:00");
     expect(await tap("Mita")).toMatchObject({ lateMinutes: 30, due: { at: "06:30", from: "timetable" } });
     expect(await tap("Dev")).toMatchObject({ lateMinutes: null, due: { at: "10:30", from: "timetable" } });
+    const month = (await staffCheckInService.month(scope.organizationId, login.Mita!, "2026-12"))!;
+    expect(month.days[6]).toMatchObject({ date: "2026-12-07", due: { at: "06:30", from: "timetable" } });
     const row = (await staffAttendanceService.day(scope, login.Mita!, "2026-12-07")).people.find((p) => p.staffId === ids.Mita)!;
     expect(row).toMatchObject({ state: { kind: "late", minutes: 30 }, checkIn: { due: { at: "06:30", from: "timetable" } } });
   });

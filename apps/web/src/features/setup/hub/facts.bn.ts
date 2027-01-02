@@ -90,6 +90,8 @@ const FACTS: [RegExp, string][] = [
   [/^The teachers you picked for each section$/, "সেকশন ধরে আপনার বেছে দেওয়া টিচাররা"],
   [/^Late marks, what parents see, late fee, notices: as mskool set them$/, "লেট, অভিভাবক কী দেখবেন, লেট ফি, নোটিশ: mskool যেমন রেখেছে"],
   [/^You looked these over$/, "আপনি দেখে নিয়েছেন"],
+  [/^Not made yet\. It also sets when teachers are due$/, "এখনও তৈরি হয়নি। টিচারদের আসার সময়ও এটা থেকেই ঠিক হয়"],
+  [/^Teachers from the timetable, office staff by (.+)$/, "টিচার রুটিন থেকে, অফিস স্টাফ $1-এর মধ্যে"],
   [/^Teachers by (.+), office staff by (.+)$/, "টিচার $1, অফিস স্টাফ $2-এর মধ্যে"],
   [/^Running from (.+)$/, "$1 থেকে চলছে"],
   [/^The first day, and which days teachers and office staff work$/, "প্রথম দিন, আর টিচার ও অফিস স্টাফ কোন কোন দিন আসেন"],

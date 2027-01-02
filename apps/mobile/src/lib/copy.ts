@@ -480,6 +480,7 @@ export const copy = {
       giveAdvance: "Give an advance",
       addOldDue: "Add an old salary due",
       staffCheckIn: "Check-in from phone",
+      staffTimes: "Staff start times",
       addLeaveType: "Add a leave type",
       leaveTaken: "Leave already taken",
       schoolSettings: "School details and logo",

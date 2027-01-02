@@ -8,16 +8,15 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { staffAttCopy as c } from "./copy";
-import { GROUPS, clock, useAttScope, useSave, type SettingsPage } from "./data";
-import { addMinutes, parsePlace } from "./logic";
+import { useAttScope, useSave, type SettingsPage } from "./data";
+import { parsePlace } from "./logic";
 import { ChoiceCards, Field, Switch, btn, inputClass } from "./ui";
 
 type Saved = SettingsPage["checkIn"];
 const t = c.checkIn;
 const RADII = [100, 150, 200, 300];
-const SPARE = [0, 5, 10, 15, 20, 30];
 
-/** Phone check-in: on or off, what a tap does, how near, and from when it is late (K1 to K13). */
+/** Phone check-in: on or off, what a tap does, and how near (K1 to K9). */
 export function CheckInSetting({ saved: stored }: { saved: Saved }) {
   const { shown: saved, showWhile } = useAhead(stored);
   const { scope, can } = useAttScope();
@@ -98,43 +97,10 @@ export function CheckInSetting({ saved: stored }: { saved: Saved }) {
             </div>
           </div>
           {moving ? <PlaceForm pending={pending} disabled={false} onSave={(at) => void place(at)} onCancel={() => setMoving(false)} /> : null}
-          <div className="grid items-start gap-3 sm:grid-cols-3">
-            {GROUPS.map((g) => (
-              <Field key={g} label={t.starts[g]}>
-                <TimeBox key={saved.startsAt[g]} value={saved.startsAt[g]} disabled={locked} onSave={(v) => void set({ startsAt: { ...saved.startsAt, [g]: v } })} />
-              </Field>
-            ))}
-            <Field label={t.spare} hint={t.lateAfter(clock(addMinutes(saved.startsAt.teaching, saved.spareMinutes)))}>
-              <select className={inputClass} disabled={locked} value={saved.spareMinutes} onChange={(e) => void set({ spareMinutes: Number(e.target.value) })}>
-                {[...new Set([...SPARE, saved.spareMinutes])]
-                  .sort((a, b) => a - b)
-                  .map((n) => (
-                    <option key={n} value={n}>
-                      {t.minutes(n)}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-          </div>
           <p className="text-[12.5px] text-muted-foreground">{t.foot}</p>
         </div>
       )}
     </>
-  );
-}
-
-/** A time is saved when the box is left, so typing "8" doesn't move the day to 8 in the morning. */
-function TimeBox({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
-  const [text, setText] = useState(value);
-  return (
-    <input
-      type="time"
-      className={inputClass}
-      disabled={disabled}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => (text ? text !== value && onSave(text) : setText(value))}
-    />
   );
 }
 
