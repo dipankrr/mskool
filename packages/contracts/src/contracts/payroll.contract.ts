@@ -9,6 +9,7 @@ import {
   unpaidDaysFromEnum,
 } from "@repo/db/schema";
 import { z } from "zod";
+import { isoDate } from "./fields";
 
 /**
  * PAYROLL (ADR-088, full payroll ADR-091). Money travels as decimal strings, as it does for fees, but
@@ -16,13 +17,6 @@ import { z } from "zod";
  * instead of being rounded somewhere the person can't see.
  */
 
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.")
-  .refine((value) => {
-    const parsed = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-  }, "That date does not exist.");
 /** "2026-11" */
 export const payMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use a month: YYYY-MM.");
 const wholeRupees = z.string().regex(/^\d{1,7}(\.0{1,2})?$/, "Type whole rupees, like 32000.");

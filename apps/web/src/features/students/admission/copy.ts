@@ -30,6 +30,8 @@ const admissionCopyEn = {
     section: "Section",
     sectionLater: "Decide later",
     strength: (n: number) => `${n} ${n === 1 ? "student" : "students"}`,
+    full: (section: string, students: number, seats: number) =>
+      `Section ${section} is full: ${students} students, ${seats} seats. You can still add the student.`,
     parent: "Parent",
     parentWho: { father: "Father", mother: "Mother" } as const,
     parentName: "Name",
@@ -119,6 +121,8 @@ const admissionCopyEn = {
   duplicate: {
     title: "Someone with this name and birth date is already on the register",
     body: "Twins and namesakes are real. Check before admitting again.",
+    titleAadhaar: "A student with this Aadhaar number is already on the register",
+    bodyAadhaar: "Check the number, or open the student to see if it's the same child.",
     row: (adm: string, dob: string) => `Adm. ${adm} · born ${dob}`,
     open: "Open",
     anyway: "Admit anyway",

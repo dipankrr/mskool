@@ -467,8 +467,8 @@ export class AssignmentService {
    * subject settings. Those reference the mapping with no ON DELETE, so
    * leaving them would fail the delete on a foreign key.
    */
-  async endClassSubjectMapping(scope: DataScope, mappingId: string) {
-    return db.transaction(async (tx) => {
+  async endClassSubjectMapping(scope: DataScope, mappingId: string, actorUserId: string | null = null) {
+    const result = await db.transaction(async (tx) => {
       // The timetable's lock first: a publish going on now must finish before
       // its periods are counted.
       if (scope.schoolId) await lockTimetables(tx, { organizationId: scope.organizationId, schoolId: scope.schoolId });
@@ -585,12 +585,48 @@ export class AssignmentService {
         await tx.delete(subjectParts).where(eq(subjectParts.mappingId, mapping.id));
       }
 
+      // Nobody teaches a subject the class no longer has: its teachers' seats
+      // end today, and with them the access those seats gave.
+      const ended = await tx
+        .update(sectionTeacherAssignments)
+        .set({ effectiveTo: todayUtc() })
+        .where(
+          and(
+            eq(sectionTeacherAssignments.schoolId, mapping.schoolId),
+            eq(sectionTeacherAssignments.academicYearId, mapping.academicYearId),
+            eq(sectionTeacherAssignments.subjectId, mapping.subjectId),
+            inArray(
+              sectionTeacherAssignments.sectionId,
+              tx.select({ id: sections.id }).from(sections).where(and(eq(sections.classId, mapping.classId), eq(sections.academicYearId, mapping.academicYearId))),
+            ),
+            assignmentIsCurrent(),
+          ),
+        )
+        .returning({ staffId: sectionTeacherAssignments.staffId, sectionId: sectionTeacherAssignments.sectionId });
+
       const [removed] = await tx
         .delete(classSubjectMappings)
         .where(eq(classSubjectMappings.id, mappingId))
         .returning();
-      return removed ?? null;
+      return { removed: removed ?? null, ended };
     });
+    if (!result) return null;
+    if (result.ended.length > 0) {
+      const people = await db
+        .select({ id: staffTable.id, userId: staffTable.userId })
+        .from(staffTable)
+        .where(inArray(staffTable.id, [...new Set(result.ended.map((e) => e.staffId))]));
+      const userOf = new Map(people.map((p) => [p.id, p.userId]));
+      await assignmentAccessService.syncSections(
+        scope.organizationId,
+        result.ended.flatMap((e) => {
+          const userId = userOf.get(e.staffId);
+          return userId ? [{ userId, sectionId: e.sectionId }] : [];
+        }),
+        actorUserId,
+      );
+    }
+    return result.removed;
   }
 
   /**
@@ -833,7 +869,9 @@ export class AssignmentService {
             eq(classSubjectMappings.classId, section.classId),
             eq(classSubjectMappings.subjectId, input.subjectId),
           ),
-        );
+        )
+        // Taking the subject off the class waits, then ends this seat too.
+        .for("share");
       if (!onList) {
         throw new ServiceRefusal("BAD_REQUEST", notOnList(subject.name));
       }
@@ -941,8 +979,10 @@ export class AssignmentService {
               eq(classSubjectMappings.organizationId, branch.organizationId),
               eq(classSubjectMappings.schoolId, branch.schoolId),
               eq(classSubjectMappings.academicYearId, academicYearId),
+              inArray(classSubjectMappings.subjectId, ids("subjectId")),
             ),
           )
+          .for("share")
       ).map((m) => `${m.classId}|${m.subjectId}`),
     );
     for (const seat of seats) {

@@ -17,6 +17,7 @@ import {
 } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isoDate } from "./fields";
 import { imageRefSchema, uploadRequestSchema } from "./storage.contract";
 
 /**
@@ -30,20 +31,6 @@ import { imageRefSchema, uploadRequestSchema } from "./storage.contract";
  * via drizzle-zod, so a column change surfaces as a validation-type error
  * rather than drifting silently (the type chain in AGENTS.md).
  */
-
-/**
- * Drizzle's `date()` yields a `string`, not a `Date` — a calendar date has no
- * time or zone to preserve. Validated as ISO `YYYY-MM-DD`, which is what
- * Postgres accepts and what the client sends. (Shared with term.contract.ts,
- * which owns the rationale.)
- */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.")
-  .refine((value) => {
-    const parsed = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-  }, "That date does not exist.");
 
 /**
  * HARD RULE 4's input face: money arrives as a DECIMAL STRING — never a JS
@@ -725,7 +712,6 @@ export const recordPaymentSchema = z.object({
   { message: "A cheque needs its number and bank.", path: ["transactionReference"] },
 );
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
-
 
 /** What a payment would cost before it is recorded. */
 export const quotePaymentSchema = z.object({
@@ -1716,8 +1702,6 @@ export const feeLedgerSearchSchema = z.object({
   ),
 });
 export type FeeLedgerSearch = z.infer<typeof feeLedgerSearchSchema>;
-
-
 
 /** A background "create these dues now". `rest` is the whole remaining session. */
 export const startFeeDuesRunSchema = z.object({

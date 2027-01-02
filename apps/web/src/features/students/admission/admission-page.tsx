@@ -22,6 +22,7 @@ import { useClasses } from "@/features/classes/use-classes";
 import { useSections } from "@/features/sections/use-sections";
 import { useActiveContext } from "@/features/session/active-context";
 import { useStudentPhotoUploader } from "@/features/students/photo-card";
+import { SeatsNote } from "@/features/students/seats-note";
 import { toFriendlyError } from "@/lib/errors";
 import { formatIsoDate, todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
@@ -114,6 +115,11 @@ function AdmissionDesk({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [duplicates, setDuplicates] = useState<PossibleDuplicate[] | null>(null);
+  // The question opens in the top card; a save from further down must still see it.
+  const duplicatesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (duplicates) duplicatesRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [duplicates]);
   const [admitted, setAdmitted] = useState<Admitted | null>(null);
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
   const firstNameRef = useRef<HTMLInputElement>(null);
@@ -189,7 +195,7 @@ function AdmissionDesk({
   const shown = (field: FormField) => (attempted ? errors[field] : undefined);
   const topValid = Object.keys(topErrors).length === 0;
 
-  const dupKey = `${form.firstName.trim().toLowerCase()}|${form.lastName.trim().toLowerCase()}|${form.dateOfBirth}`;
+  const dupKey = `${form.firstName.trim().toLowerCase()}|${form.lastName.trim().toLowerCase()}|${form.dateOfBirth}|${form.aadhaarNumber.trim()}`;
   const [dupCleared, setDupCleared] = useState<string | null>(null);
 
   const refresh = () =>
@@ -220,7 +226,16 @@ function AdmissionDesk({
 
     if (!skipDuplicateCheck && dupCleared !== dupKey) {
       const matches = await utils.student.possibleDuplicates
-        .fetch({ ...scope, firstName: form.firstName.trim(), lastName: form.lastName.trim(), dateOfBirth: form.dateOfBirth }, { staleTime: 0 })
+        .fetch(
+          {
+            ...scope,
+            firstName: form.firstName.trim(),
+            lastName: form.lastName.trim(),
+            dateOfBirth: form.dateOfBirth,
+            ...(form.aadhaarNumber.trim() ? { aadhaarNumber: form.aadhaarNumber.trim() } : {}),
+          },
+          { staleTime: 0 },
+        )
         .catch(() => []);
       // A match holding this very number is this form's own earlier save, which the save recovers.
       const number = form.admissionNumber.trim().toLowerCase();
@@ -444,6 +459,7 @@ function AdmissionDesk({
                   ))}
                 </SelectContent>
               </Select>
+              <SeatsNote sectionId={form.sectionId} />
             </Labelled>
             <Labelled label={t.top.kind}>
               <Segmented
@@ -509,12 +525,14 @@ function AdmissionDesk({
         </div>
 
         {duplicates ? (
-          <div role="alert" className="mx-5 mb-5 rounded-xl bg-caution-tint px-4 py-3.5">
+          <div ref={duplicatesRef} role="alert" className="mx-5 mb-5 rounded-xl bg-caution-tint px-4 py-3.5">
             <div className="flex gap-2.5">
               <AlertTriangleIcon aria-hidden className="mt-0.5 size-4 flex-none text-caution" />
               <div className="min-w-0 flex-1">
-                <b className="font-semibold">{t.duplicate.title}</b>
-                <p className="mt-0.5 mb-2 text-muted-foreground">{t.duplicate.body}</p>
+                <b className="font-semibold">{duplicates.some((d) => d.sameAadhaar) ? t.duplicate.titleAadhaar : t.duplicate.title}</b>
+                <p className="mt-0.5 mb-2 text-muted-foreground">
+                  {duplicates.some((d) => d.sameAadhaar) ? t.duplicate.bodyAadhaar : t.duplicate.body}
+                </p>
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                   {duplicates.map((d) => (
                     <li key={d.id} className="flex items-center gap-3 rounded-lg bg-card px-3 py-2 shadow-card">

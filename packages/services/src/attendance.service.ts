@@ -49,7 +49,7 @@ import {
   subjects,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { attendancePercent, countAttendance, hasAttendanceMarks, monthBounds } from "./attendance-counting";
 import {
@@ -183,6 +183,36 @@ const SUBJECT_SCOPE_COLUMNS = {
   organizationId: subjects.organizationId,
   schoolId: subjects.schoolId,
 } as const;
+
+/**
+ * A section's marks, plus the earlier marks of children who moved into it: a
+ * mark keeps the section it was made in. Without theirs, the register shows a
+ * moved child's old days as not marked, and saving it turns an absent day into
+ * a present one. The scope is checked on whichever section the row is read through.
+ */
+function ofSectionOrNowInIt(scopes: DataScope[], sectionId: string) {
+  return or(
+    and(eq(dailyAttendanceStatus.sectionId, sectionId), scopeWhere(scopes, STATUS_SCOPE_COLUMNS)),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(studentEnrollments)
+        .where(
+          and(
+            eq(studentEnrollments.studentId, dailyAttendanceStatus.studentId),
+            eq(studentEnrollments.academicYearId, dailyAttendanceStatus.academicYearId),
+            eq(studentEnrollments.sectionId, sectionId),
+            scopeWhere(scopes, {
+              organizationId: studentEnrollments.organizationId,
+              schoolId: studentEnrollments.schoolId,
+              classId: studentEnrollments.classId,
+              sectionId: studentEnrollments.sectionId,
+            }),
+          ),
+        ),
+    ),
+  );
+}
 
 export class AttendanceService {
   // -------------------------------------------------------------------------
@@ -1189,6 +1219,14 @@ export class AttendanceService {
         );
       }
       const yearId = section.academicYearId;
+      if (input.date > todayInIst()) {
+        throw refuse("BAD_REQUEST", "That day hasn't come yet. Attendance can be marked from the day itself.");
+      }
+      // Two people saving the same register take turns, so the second one
+      // updates the first one's marks instead of failing on them.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`attendance:${section.id}`}), hashtext(${input.date}))`,
+      );
 
       // The session's own dates (ADR-069): a calendar row left outside them
       // must not let a mark through.
@@ -1436,9 +1474,7 @@ export class AttendanceService {
             ),
           );
         const homeroom = sectionPeriods.find((p) => p.isHomeroom);
-        const firstPeriod = sectionPeriods.length
-          ? [...sectionPeriods].sort((a, b) => a.sequenceNumber - b.sequenceNumber)[0]
-          : undefined;
+        const periodsInOrder = [...sectionPeriods].sort((a, b) => a.sequenceNumber - b.sequenceNumber);
         const threshold =
           policy?.dailyStatusRule === "threshold_percentage"
             ? policy?.thresholdPercentage
@@ -1463,13 +1499,15 @@ export class AttendanceService {
               periodsTotal: total,
             });
           } else {
-            // HOMEROOM-AUTHORITATIVE: the homeroom period's record decides;
-            // with no homeroom period defined (or nothing marked for it), the
-            // day's first period falls back to deciding.
-            const authoritative = homeroom ?? firstPeriod;
-            const deciding = authoritative
-              ? recs.find((r) => r.periodId === authoritative.id)
-              : undefined;
+            // HOMEROOM-AUTHORITATIVE: the homeroom period's record decides,
+            // or the day's first period where there is none. Until that one
+            // is marked, the earliest marked period speaks for the day: a
+            // child present in period 2 is not absent because period 1 is
+            // still empty.
+            const deciding =
+              recs.find((r) => r.periodId === (homeroom ?? periodsInOrder[0])?.id) ??
+              periodsInOrder.map((p) => recs.find((r) => r.periodId === p.id)).find((r) => r) ??
+              recs[0];
             derived.set(studentId, {
               status: deciding?.status ?? "absent",
               derivationMode: "homeroom_authoritative",
@@ -1620,9 +1658,8 @@ export class AttendanceService {
       .from(dailyAttendanceStatus)
       .where(
         and(
-          eq(dailyAttendanceStatus.sectionId, input.sectionId),
           eq(dailyAttendanceStatus.date, input.date),
-          scopeWhere(scopes, STATUS_SCOPE_COLUMNS),
+          ofSectionOrNowInIt(scopes, input.sectionId),
         ),
       );
   }
@@ -1640,10 +1677,9 @@ export class AttendanceService {
       .from(dailyAttendanceStatus)
       .where(
         and(
-          eq(dailyAttendanceStatus.sectionId, input.sectionId),
           gte(dailyAttendanceStatus.date, input.fromDate),
           lte(dailyAttendanceStatus.date, input.toDate),
-          scopeWhere(scopes, STATUS_SCOPE_COLUMNS),
+          ofSectionOrNowInIt(scopes, input.sectionId),
         ),
       )
       .orderBy(asc(dailyAttendanceStatus.date), asc(dailyAttendanceStatus.studentId));

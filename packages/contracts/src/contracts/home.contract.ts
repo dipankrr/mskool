@@ -1,12 +1,11 @@
 import { z } from "zod";
+import { isoDate } from "./fields";
 
 /**
  * STAFF HOME READS (ADR-072). Home is put together from the caller's
  * assignments, permissions and scope; these are the three reads that no other
  * screen already had. Everything else on Home reuses an existing read.
  */
-
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const calendarDayKindSchema = z.enum(["working", "holiday", "half_day", "weekend", "exam_day"]);
 export type CalendarDayKind = z.infer<typeof calendarDayKindSchema>;

@@ -350,7 +350,51 @@ const CONSTRAINT_TRANSLATIONS: Record<string, ConstraintTranslation> = {
     },
   },
 
+  // subjects and who teaches them ------------------------------------------
+  subjects_school_name_uq: {
+    code: "CONFLICT",
+    message: () => "This branch already has a subject with that name. Pick a different name.",
+  },
+  subject_types_school_name_uq: {
+    code: "CONFLICT",
+    message: () => "This branch already has a subject type with that name. Pick a different name.",
+  },
+  class_subject_mappings_year_class_subject_uq: {
+    code: "CONFLICT",
+    message: () => "This class already has that subject this session.",
+  },
+  section_teacher_assignments_no_duplicate_uq: {
+    code: "CONFLICT",
+    message: () => "This teacher already teaches that here.",
+  },
+  section_teacher_assignments_one_class_teacher_uq: {
+    code: "CONFLICT",
+    message: () => "This section already has a class teacher. Change that teacher instead of adding another.",
+  },
+  sta_subject_matches_role: {
+    code: "BAD_REQUEST",
+    message: () => "A subject teacher needs a subject, and a class teacher doesn't take one. Check the choice.",
+  },
+
+  // enrolment and periods --------------------------------------------------
+  student_enrollments_student_year_uq: {
+    code: "CONFLICT",
+    message: () => "This student already has a class this session. Move them instead of adding them again.",
+  },
+  periods_section_year_sequence_uq: {
+    code: "CONFLICT",
+    message: () => "This section already has a period at that place in the day. Pick another number.",
+  },
+
   // terms ----------------------------------------------------------------
+  terms_year_sequence_uq: {
+    code: "CONFLICT",
+    message: () => "This session already has a term at that place in the order. Pick another number.",
+  },
+  terms_end_after_start: {
+    code: "BAD_REQUEST",
+    message: () => "The term cannot end before it starts. Check the dates.",
+  },
   // A trigger, not a constraint — a CHECK cannot reference another table —
   // but it reports itself with this name via USING CONSTRAINT, so the same
   // map catches it.

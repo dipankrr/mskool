@@ -27,6 +27,7 @@ import { intlLocale } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 
+import { SeatsNote } from "../seats-note";
 import { profileCopy as c } from "./copy";
 import { Check, GroupTitle, Pick, Text, type Option } from "./fields";
 import type { EnrollmentRow, Guardian, ProfileData, StudentRecord } from "./use-profile";
@@ -122,6 +123,7 @@ export function EditStudentDialog({
   const refresh = useRefresh();
   const [form, setForm] = useState<Form>(() => toForm(student));
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const utils = trpc.useUtils();
   const update = trpc.student.update.useMutation();
   const changeNo = trpc.student.changeAdmissionNumber.useMutation();
   const deactivate = trpc.student.deactivate.useMutation();
@@ -139,6 +141,18 @@ export function EditStudentDialog({
     const would = await before.admissionDate(student.id, date || null);
     const ask = correctionsCopy.ask.admission;
     return would.students > 0 ? { title: ask.title, body: ask.body(would.names.join(", "), rupees(would.amount)), confirm: ask.confirm } : null;
+  }
+
+  // Two children can't share an Aadhaar number, but which one is wrong is the office's to say.
+  async function warnSameAadhaar(aadhaarNumber: string) {
+    const matches = await utils.student.possibleDuplicates
+      .fetch(
+        { ...scopeArgs(), schoolId: student.schoolId, firstName: form.firstName.trim(), lastName: form.lastName.trim(), dateOfBirth: form.dateOfBirth, aadhaarNumber },
+        { staleTime: 0 },
+      )
+      .catch(() => []);
+    const other = matches.find((m) => m.sameAadhaar && m.id !== student.id);
+    if (other) toast.warning(c.sameAadhaar([other.firstName, other.lastName].join(" ")), { duration: 10_000 });
   }
 
   async function save() {
@@ -159,6 +173,7 @@ export function EditStudentDialog({
         await update.mutateAsync({ ...scopeArgs(), id: student.id, data: data as UpdateStudentInput });
       }
       toast.success(c.edit.saved);
+      if (data.aadhaarNumber) void warnSameAadhaar(data.aadhaarNumber);
       // Close at once: the refetch takes a moment, and a second Save meanwhile
       // would send the old record's changes again.
       onOpenChange(false);
@@ -529,6 +544,7 @@ export function PlaceDialog({
                 onChange={setSectionId}
                 options={mode === "place" ? sectionOptions : [{ value: "", label: c.place.noSection }, ...sectionOptions]}
               />
+              <SeatsNote sectionId={sectionId || null} currentSectionId={enrollment?.sectionId ?? null} />
             </>
           ) : null}
           <Text id="place-roll" label={c.place.roll} placeholder={c.place.rollPlaceholder} value={roll} onChange={setRoll} maxLength={20} />

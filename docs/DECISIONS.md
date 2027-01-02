@@ -5613,3 +5613,44 @@ the person at the front desk had to be given a principal's or an accountant's ro
 transaction and Postgres can't use a value added by ADD VALUE inside it. It gives both roles to every existing
 organisation. Code from before it refuses the new names when it reads the role matrix, so it runs together with
 the deploy, not ahead of it.
+## ADR-131 - Students, classes and setup hold up under misuse
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** On 2027-01-01 students, classes, sections, sessions, terms, subjects, attendance, teachers and
+parents were attacked through the real router: wrong values, near-repeats, and two saves at the same moment.
+Eight faults were found first, then nine more in the wider pass. Each one is now a test in
+`setup-break.integration.test.ts`.
+
+**Decision: checked in the service, under a lock, not by a new database rule.** The live data may already hold
+repeats, and a unique index would fail to build on them. So there is no migration.
+
+- **Names and numbers are compared as a person reads them** (`same-name.ts`): "Class 5" and "class  5",
+  admission number X100 and x100, roll 07 and 7 are the same. A blank name is no name. A retired subject comes
+  back when its name is added again.
+- **Dates and numbers must be possible** (`contracts/fields.ts`): real calendar dates, born 1950 or later,
+  admitted after birth, Aadhaar 12 digits, a session between 28 days and two years. An old record is only
+  judged on what is being changed.
+- **Seats and a repeated Aadhaar number only warn.** The school decides; the save goes through.
+- **Rejoining** uses the class that was picked, never a retired class, and leaves the roll blank when somebody
+  else has it.
+- **Exam papers hold their ground**: a class or section can't be retired, a subject taken off, or a session cut
+  short while a paper that can still change needs it, also when both saves happen together.
+
+**Decision: attendance.**
+
+- A register read for a section includes the earlier marks of children who moved into it. A mark keeps the
+  section it was made in; without this, saving the new section's register turned an old absence into present.
+- A day can't be marked before it comes.
+- Saves of one register on one day take turns, so the last one wins whole.
+- Period-wise, homeroom rule: until the deciding period is marked, the earliest marked period speaks for the
+  day. Before, a child present in period 2 was "absent" while period 1 was empty.
+
+**Decision: teachers and parents.**
+
+- Taking a subject off a class ends its teachers' seats there, and the access those seats gave.
+- A child's parents change one save at a time (the student row is locked): no double links, never two main
+  parents. When the main parent is taken off, the one linked longest becomes the main parent.
+
+**Consequences.** A login that follows a parent's phone still moves after the contact is saved, not in the same
+transaction. Repeats already in the data stay until someone edits them.

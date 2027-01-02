@@ -8,6 +8,7 @@ import type { CreateTermInput, UpdateTermInput } from "@repo/contracts";
 import { db } from "@repo/db";
 import { academicYears, terms } from "@repo/db/schema";
 import { and, asc, eq, gte, lte, ne } from "drizzle-orm";
+import { assertNamesFree, nameKey } from "./same-name";
 import { refuse } from "./service-error";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -40,6 +41,15 @@ async function assertNoOverlap(
       `These dates overlap ${clash.name} (${clash.startDate} to ${clash.endDate}). Terms of a session can't share days.`,
     );
   }
+}
+
+/** Reports name terms, so two of one session can't share a name. Called with the session row locked. */
+async function assertTermNameFree(tx: Tx, academicYearId: string, name: string, exceptTermId?: string) {
+  const held = await tx
+    .select({ name: terms.name })
+    .from(terms)
+    .where(and(eq(terms.academicYearId, academicYearId), exceptTermId ? ne(terms.id, exceptTermId) : undefined));
+  assertNamesFree(held, [name], (taken) => `This session already has ${taken}. Pick a different name.`);
 }
 
 /**
@@ -120,6 +130,7 @@ export class TermService {
         );
       }
       await assertNoOverlap(tx, input.academicYearId, input);
+      await assertTermNameFree(tx, input.academicYearId, input.name);
 
       const [term] = await tx
         .insert(terms)
@@ -207,6 +218,7 @@ export class TermService {
       const [before] = await tx
         .select({
           academicYearId: terms.academicYearId,
+          name: terms.name,
           startDate: terms.startDate,
           endDate: terms.endDate,
         })
@@ -216,14 +228,20 @@ export class TermService {
 
       const startDate = input.startDate ?? before.startDate;
       const endDate = input.endDate ?? before.endDate;
-      if (startDate !== before.startDate || endDate !== before.endDate) {
+      const dated = startDate !== before.startDate || endDate !== before.endDate;
+      const renamed = input.name !== undefined && nameKey(input.name) !== nameKey(before.name);
+      if (dated && endDate < startDate) {
+        throw refuse("BAD_REQUEST", "The term cannot end before it starts. Check the dates.");
+      }
+      if (dated || renamed) {
         await tx
           .select({ id: academicYears.id })
           .from(academicYears)
           .where(eq(academicYears.id, before.academicYearId))
           .for("update");
-        await assertNoOverlap(tx, before.academicYearId, { startDate, endDate }, termId);
       }
+      if (dated) await assertNoOverlap(tx, before.academicYearId, { startDate, endDate }, termId);
+      if (renamed) await assertTermNameFree(tx, before.academicYearId, input.name!, termId);
 
       const [term] = await tx.update(terms).set(input).where(where).returning();
       return term ?? null;

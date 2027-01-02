@@ -1,6 +1,7 @@
 import { academicYears, classes, sections } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isoDate, requiredText } from "./fields";
 
 /**
  * ACADEMIC STRUCTURE — academic years, classes, sections.
@@ -11,15 +12,6 @@ import { z } from "zod";
  *
  * Zod 4: `z.email()`, not `z.string().email()`.
  */
-
-/**
- * Drizzle's `date()` yields a `string`, not a `Date` — no mode is set on these
- * columns, and a calendar date has no time or zone to preserve. Validated as
- * ISO `YYYY-MM-DD`, which is what Postgres accepts and what the client sends.
- */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
 
 // ---------------------------------------------------------------------------
 // Academic years
@@ -74,7 +66,7 @@ const onMskoolInside = (v: { startDate?: string; endDate?: string; onMskoolFrom?
 export const createAcademicYearSchema =createInsertSchema(academicYears, {
   // "2025-26". A display label — the dates below are the source of truth,
   // because Indian schools name sessions inconsistently.
-  name: z.string().min(4).max(20),
+  name: requiredText(20, 4),
   startDate: isoDate,
   endDate: isoDate,
   // The school's first day on mskool (ADR-087). Null or absent = the session
@@ -114,7 +106,7 @@ export type CreateAcademicYearInput = z.infer<typeof createAcademicYearSchema>;
  * lexically and chronologically agree, which is the whole point of the format.
  */
 export const updateAcademicYearSchema = createInsertSchema(academicYears, {
-  name: z.string().min(4).max(20),
+  name: requiredText(20, 4),
   startDate: isoDate,
   endDate: isoDate,
   onMskoolFrom: isoDate.nullable().optional(),
@@ -146,7 +138,7 @@ export type Class = z.infer<typeof classSelectSchema>;
 
 export const createClassSchema = createInsertSchema(classes, {
   // "Class 6", "Grade 6", "Standard VI" — schools disagree, so free text.
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   /**
    * Sort key, and negatives are deliberate. Pre-primary years have no numeral —
    * Nursery, LKG, UKG — and numbering them 0,1,2 would push Class 1 to 3 and
@@ -182,7 +174,7 @@ export type Section = z.infer<typeof sectionSelectSchema>;
 
 export const createSectionSchema = createInsertSchema(sections, {
   // "A", "B", "Morning", "Day".
-  name: z.string().min(1).max(50),
+  name: requiredText(50),
   academicYearId: z.uuid(),
   classId: z.uuid(),
   stream: z.string().max(50).optional(),

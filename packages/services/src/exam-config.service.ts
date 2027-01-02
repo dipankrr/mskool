@@ -1571,23 +1571,35 @@ export class ExamConfigService {
     papers: SaveExamSchedulesInput["schedules"],
   ) {
     if (papers.length === 0) return;
-    const [[year], taught, ownSections] = await Promise.all([
-      tx.select({ name: academicYears.name, startDate: academicYears.startDate, endDate: academicYears.endDate }).from(academicYears).where(eq(academicYears.id, academicYearId)),
+    // Share locks: taking the subject off the class, or retiring the class or
+    // section, waits for this save and then sees its papers.
+    const classIds = [...new Set(papers.map((p) => p.classId))];
+    const [[year], running, taught, ownSections] = await Promise.all([
+      tx.select({ name: academicYears.name, startDate: academicYears.startDate, endDate: academicYears.endDate }).from(academicYears).where(eq(academicYears.id, academicYearId)).for("share"),
+      tx.select({ id: classes.id }).from(classes).where(and(eq(classes.schoolId, schoolId), eq(classes.isActive, true), inArray(classes.id, classIds))).for("share"),
       tx
         .select({ classId: classSubjectMappings.classId, subjectId: classSubjectMappings.subjectId })
         .from(classSubjectMappings)
-        .where(and(eq(classSubjectMappings.schoolId, schoolId), eq(classSubjectMappings.academicYearId, academicYearId), inArray(classSubjectMappings.classId, papers.map((p) => p.classId)))),
+        .where(and(eq(classSubjectMappings.schoolId, schoolId), eq(classSubjectMappings.academicYearId, academicYearId), inArray(classSubjectMappings.classId, classIds)))
+        .for("share"),
       tx
-        .select({ id: sections.id, classId: sections.classId })
+        .select({ id: sections.id, classId: sections.classId, status: sections.status })
         .from(sections)
-        .where(and(eq(sections.schoolId, schoolId), eq(sections.academicYearId, academicYearId), inArray(sections.classId, papers.map((p) => p.classId)))),
+        .where(and(eq(sections.schoolId, schoolId), eq(sections.academicYearId, academicYearId), inArray(sections.classId, classIds)))
+        .for("share"),
     ]);
+    if (running.length < classIds.length) {
+      throw refuse("CONFLICT", "One of these classes has been retired. Take it off the exam, or bring the class back first.");
+    }
     for (const p of papers) {
       if (!taught.some((m) => m.classId === p.classId && m.subjectId === p.subjectId)) {
         throw refuse("BAD_REQUEST", "One of these papers is for a subject its class doesn't have this session. Add the subject to the class first.");
       }
       if (p.sectionId && !ownSections.some((s) => s.id === p.sectionId && s.classId === p.classId)) {
         throw refuse("BAD_REQUEST", "One of these papers names a section of another class.");
+      }
+      if (p.sectionId && ownSections.some((s) => s.id === p.sectionId && s.status !== "active")) {
+        throw refuse("CONFLICT", "One of these papers is for a section that has been closed. Take it off, or bring the section back first.");
       }
       if (year && (p.examDate < year.startDate || p.examDate > year.endDate)) {
         throw refuse("BAD_REQUEST", `An exam date is outside session ${year.name} (${dayInWords(year.startDate)} to ${dayInWords(year.endDate)}). Check the dates.`);

@@ -284,9 +284,11 @@ const profileCopyEn = {
     done: "Leaving recorded.",
   },
 
+  sameAadhaar: (name: string) => `Saved. ${name} has the same Aadhaar number, so check which one is right.`,
+
   rejoin: {
     title: "Rejoin this student?",
-    body: "They come back into this session's class. If they left in an earlier session they join their old class, or pick one below if it has closed.",
+    body: "They come back into this session's class. If they left in an earlier session they join their old class, or pick one below if it has closed. If someone else has their roll number now, it is left blank.",
     pickClass: "Class (only if their old class has closed)",
     keep: "Their old class",
     confirm: "Rejoin",

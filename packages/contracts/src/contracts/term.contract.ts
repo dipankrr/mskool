@@ -1,6 +1,7 @@
 import { terms } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isoDate, requiredText } from "./fields";
 
 /**
  * TERMS — the subdivisions of an academic year ("Term 1", "Full Year").
@@ -10,22 +11,12 @@ import { z } from "zod";
  * error rather than drifting silently (the type chain in AGENTS.md).
  */
 
-/**
- * Drizzle's `date()` yields a `string`, not a `Date` — a calendar date has no
- * time or zone to preserve. Validated as ISO `YYYY-MM-DD`, which is what
- * Postgres accepts and what the client sends. (Shared with
- * academic.contract.ts, which owns the rationale.)
- */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
-
 export const termSelectSchema = createSelectSchema(terms);
 export type Term = z.infer<typeof termSelectSchema>;
 
 export const createTermSchema = createInsertSchema(terms, {
   // "Term 1", "First Term", "Full Year" — free text, like class names.
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   // Ordering within the year; every year restarts at Term 1. Uniqueness with
   // the year is the database's (`terms_year_sequence_uq`, ADR-022), not
   // pre-checked here — a check between our SELECT and our INSERT would still
@@ -65,7 +56,7 @@ export type CreateTermInput = z.infer<typeof createTermSchema>;
  * why there is no update path for the year.
  */
 export const updateTermSchema = createInsertSchema(terms, {
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   sequenceNumber: z.number().int().min(1).max(50),
   startDate: isoDate,
   endDate: isoDate,

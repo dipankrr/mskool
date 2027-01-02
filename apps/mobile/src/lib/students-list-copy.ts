@@ -91,6 +91,12 @@ export const studentSheetCopy = {
   },
 };
 
+/** Seats are the school's own number for a section; going past it is allowed. */
+export const seatsCopy = {
+  full: (section: string, students: number, seats: number) =>
+    `Section ${section} is full: ${students} students, ${seats} seats. You can still add the student.`,
+};
+
 export const placeSheetCopy = {
   title: "Choose a section",
   loading: "Loading sections",
