@@ -386,6 +386,23 @@ change; do not put web and the API in one Hostinger Node app.
 
 ---
 
+### The private page over all schools, `admin.mskool.in` (once)
+
+`apps/admin` (ADR-135) is its own Vercel project. Deploy the API first; it needs the `platform.*` calls.
+
+1. Vercel → **Add New → Project** → the same repository, root directory `apps/admin`.
+2. Environment variable `NEXT_PUBLIC_API_URL` = `https://api.mskool.in`. The site passes `/trpc` and
+   `/api/auth` on to it, so the browser only ever talks to `admin.mskool.in`.
+3. **Settings → Domains** → `admin.mskool.in`, with the DNS record Vercel shows.
+4. Add `https://admin.mskool.in` to the API's `CORS_ORIGIN` and redeploy the API, or sign-in is refused.
+5. Make the login once, with `DATABASE_URL` in `.env` pointing at the live database:
+   `pnpm platform:owner -- --email <email> --name "<name>"`. It asks for the password.
+   `--list` shows who has access and `--remove` takes it away. Put `.env` back afterwards.
+
+On a computer: add `http://localhost:3200` to `CORS_ORIGIN`, run the API, then `pnpm --filter @repo/admin dev`.
+
+---
+
 ### School websites on `{slug}.mskool.in` (once)
 
 One wildcard covers every school; a new school needs no DNS work. The code already routes the

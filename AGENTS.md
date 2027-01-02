@@ -63,6 +63,9 @@ STUDENT →  session → student_portal_access → owned studentIds
            tRPC: studentProcedure (ownership filter)   namespace portal.*    e.g. portal.fees.list
 ```
 
+The person who runs mskool has a third track: `platformProcedure`, namespace `platform.*`, read only, over every
+organization (ADR-135). Only `apps/admin` calls it. Never give it to a school role.
+
 Students have **no** `role_assignments` rows and never invoke `can()`. Guardians have no
 login — the student account is the family account (ADR-005 … ADR-009).
 
@@ -72,7 +75,7 @@ login — the student account is the family account (ADR-005 … ADR-009).
 db → contracts → services → trpc → web/mobile (type-only)
 ```
 
-`apps/web` and `apps/mobile` import only `import type` from `@repo/trpc`, `@repo/db` and
+`apps/web`, `apps/mobile` and `apps/admin` import only `import type` from `@repo/trpc`, `@repo/db` and
 `@repo/services`, never runtime code. The mobile bundle must not pull server-only code
 through `@repo/contracts`. `apps/site` (Astro, mskool.in) imports nothing from `@repo`.
 Each package's own `env.ts` is the only reader of `process.env`.

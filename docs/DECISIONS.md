@@ -5555,6 +5555,33 @@ collects one by one.
 draft, changing that fee's price drops its breakup, since the parts no longer add up. Long lists pack into two
 or three columns to stay on half an A4. Migrations 0105 and 0106.
 
+## ADR-135 - One private page over every school
+
+**Status:** accepted, 2027-01-02. The one deliberate exception to DataScope.
+
+**Context.** Whoever runs mskool had no way to see which schools are stuck in setup, which have gone quiet, or
+how many students each organization is billed for.
+
+**Decision.**
+
+- **A separate app, `apps/admin`**, for `admin.mskool.in`. Same API, same database, same login. Nothing about
+  it ships in the schools' web desk.
+- **Open only to accounts marked `isSuperAdmin`**, through `platformProcedure`, which reads the mark from the
+  database on every call, so taking it away works at once. No screen can set it: `pnpm platform:owner` does.
+- **Read only.** `platform.*` has no mutations, and its queries span all organizations on purpose. They live in
+  `platform.service.ts` only, and nothing else may call it.
+- **Everything is read live.** No nightly rows and no new tables. Setup is the heavy part, so it loads after the
+  table, a couple of schools at a time, for the schools on screen. Saved daily rows were refused while there are
+  few schools; the cost is no history, such as "stuck for 12 days".
+- **Studying now is the number billed on**: active students in a section, in the current session. By the section
+  and not the `studying` mark alone, since some children have a section and are still marked admitted. Active,
+  this session and not in a class stand beside it. The 150 minimum is per organization, as on the pricing page.
+- **Stuck on** is the open step that the most waiting steps need, then the order of the list. It is not the setup
+  page's "next", which is the first open step: a school that is billing isn't stuck on its address.
+
+**Consequences.** `MIN_BILLED` in `apps/admin/src/lib/schools.ts` repeats `MIN_STUDENTS` in
+`apps/site/src/pricing.ts`; change both. Closed schools and organizations are left out.
+
 ## ADR-136 - School admin and Front desk
 
 **Status:** accepted, built 2027-01-02. Adds to ADR-011 and ADR-070.

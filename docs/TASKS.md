@@ -21,7 +21,8 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
-- **School admin and Front desk (ADR-136)**: both roles on the web and the phone, each tried by signing in. Before merging: give the migration a new number (`fix/onboarding-polish` has a 0107 too) and make its journal time the latest. Run it on a database together with the new API, never ahead of it: older code can't read the new role names. Not walked: a real phone, iOS.
+- **School admin and Front desk (ADR-136)**: both roles on the web and the phone, each tried by signing in. Migration 0108, on the shared development database and not on the live one. Run it on the live database together with the new API, never ahead of it: older code can't read the new role names. 0107 is `fix/onboarding-polish`'s and has an older time, so a database that runs 0108 first skips it without a word: merge that branch before the next live migration, or give its migration a later number and time. Its schema snapshot needs making again at that merge. Not walked: a real phone, iOS.
+- **All schools page (ADR-135)**: `apps/admin`, every school's setup, students, activity and fees for the person who runs mskool. Open: its Vercel project and `admin.mskool.in` (`docs/DEPLOYMENT.md`), the owner's login on the live database, a production build, a real phone.
 - **Fee breakup (ADR-133)**: the parts of a once-only fee, typed on the fee plan, printed on receipts and admission slips, a slip choice "Admission fees only" (with the first month on request), and a "Part of admission fees" tick on fee types, on web and phone. Migrations 0105 and 0106 are on the shared development database, not on the live one. Not walked: a real printer, a real phone, iOS.
 - **Receipt-roll printing (ADR-132)**: 58mm and 80mm for the receipt, the admission slip, the day's totals, one student's due notice and joining codes, on web and phone (a class's codes on web only). Not walked: any real roll printer, the paper choice on the web admission Done card, the share sheet on Payments, iOS. Open: a whole class's due notices on a roll; printing straight over Bluetooth or Wi-Fi.
 - **No internet and server down (ADR-130)**: built on the phone app and the web desk. Not walked: a real phone, iOS, switching between Wi-Fi and mobile data, the strip with the keyboard open, the web family pages.
@@ -92,6 +93,14 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### All schools page (ADR-135) - 2027-01-02
+
+`apps/admin` (all schools, one school, sign-in), `platform.overview / setup / school`, `platformProcedure`,
+`pnpm platform:owner`. Tests: `platform.integration.test.ts`, `platform-stuck.test.ts`, `schools.test.ts`.
+Walked in a browser against the development database with over 1,380 schools, at 1440 and 375 wide: wrong password,
+a login that isn't the owner, signed out, search, a stuck step as a filter, one school, an unknown school.
+Not walked: a production build, Vercel, a real phone.
 
 ### 2027-01-01 — No internet and server down, on the phone app and the web desk
 

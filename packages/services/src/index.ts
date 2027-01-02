@@ -211,3 +211,6 @@ export { secondLook, type Disagreement } from "./result-second-look";
 // Notices (ADR-119): written, approved, sent, answered.
 export { noticeService } from "./notice.service";
 export { rupees } from "./fee-documents/html";
+
+// The platform owner's dashboard (ADR-135): above tenancy, owner only.
+export { platformService } from "./platform.service";

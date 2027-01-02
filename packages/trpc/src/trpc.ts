@@ -17,7 +17,7 @@ import {
   type ScopeNode,
   type UserAuthCache,
 } from "@repo/authz";
-import { assignmentService, attendanceMarkersService, studentService } from "@repo/services";
+import { assignmentService, attendanceMarkersService, platformService, studentService } from "@repo/services";
 // The ungated org resolver (below) reads one row: name + slug, both public
 // by nature. No other db use is legitimate in the builder module.
 import { db } from "@repo/db";
@@ -86,6 +86,21 @@ export const protectedProcedure = t.procedure
     }
     return next({ ctx: { ...ctx, session: ctx.session } });
   });
+
+/**
+ * THE PLATFORM TRACK (ADR-135): the person who runs mskool, and nobody else.
+ *
+ * It sits above tenancy, so no role a school can give reaches it: only
+ * `user.is_super_admin`, which no endpoint can set (`pnpm platform:owner`
+ * does). Read from the database on every call, never from the session or a
+ * cache. Reads only; a write here needs its own decision.
+ */
+export const platformProcedure = protectedProcedure.use(async ({ ctx, next }) => {
+  if (!(await platformService.isOwner(ctx.session.user.id))) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "This login can't open the mskool dashboard." });
+  }
+  return next();
+});
 
 /**
  * Every staff call names the org it is acting in, and optionally a narrower
