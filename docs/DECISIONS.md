@@ -5582,7 +5582,7 @@ the person at the front desk had to be given a principal's or an accountant's ro
   desk can move a child between sections and not strike one off. Every role that had update keeps it.
 - **Nobody but an organisation-wide Org admin changes their own pay.**
 
-**Consequences.** Migration 0107 makes the `role_type` type again, because all waiting migrations share one
+**Consequences.** Migration 0108 makes the `role_type` type again, because all waiting migrations share one
 transaction and Postgres can't use a value added by ADD VALUE inside it. It gives both roles to every existing
 organisation. Code from before it refuses the new names when it reads the role matrix, so it runs together with
 the deploy, not ahead of it.
