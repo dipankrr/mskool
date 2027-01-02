@@ -148,7 +148,7 @@ function AttendanceSection() {
     thresholdPercentage: p?.thresholdPercentage ?? null,
     lateArrivalMinutes: p?.lateArrivalMinutes ?? 15,
     lateCountsAsPresent: p?.lateCountsAsPresent ?? true,
-    familyRankingVisible: p?.familyRankingVisible ?? false,
+    familyRankingVisible: p?.familyRankingVisible ?? true,
   } as const;
   const canWrite = has("attendance:update") && loaded;
   const save = (patch: Partial<typeof cur>) =>

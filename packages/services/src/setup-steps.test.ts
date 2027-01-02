@@ -46,6 +46,9 @@ const empty: SetupFacts = {
   reportCardDesigns: 0,
   sectionsBefore: 0,
   sectionsInUse: 0,
+  whoMarks: "section_teachers",
+  everyPeriod: false,
+  timetable: "none",
   staffAttendance: null,
   payroll: null,
 };
@@ -132,7 +135,7 @@ describe("setup steps", () => {
 
 describe("setup steps: staff attendance and payroll", () => {
   const withStaff = { ...empty, staffCount: 3 };
-  const att = { startsOn: "2026-11-02", leaveTakenPeople: 0, calendarChanges: 0, leaveTypes: 3, checkIn: false };
+  const att = { startsOn: "2026-11-02", leaveTakenPeople: 0, calendarChanges: 0, leaveTypes: 3, checkIn: false, teachingStartsAt: "09:00:00", officeStartsAt: "13:30:00" };
   const pay = { firstMonth: "2026-11", full: true, noSalary: 2, dayBasis: "month" as const, dueDay: 1 };
   const group = (f: SetupFacts, m: string, skipped: string[] = []) => Object.values(byKey(f, skipped)).filter((s) => s.module === m);
 
@@ -157,13 +160,41 @@ describe("setup steps: staff attendance and payroll", () => {
 
   it("defaults don't count as work to do", () => {
     const s = byKey({ ...withStaff, staffAttendance: att, payroll: pay });
-    expect(["staffAttendance.calendar", "staffAttendance.leaveTypes", "staffAttendance.checkIn", "payroll.dayBasis", "payroll.dueDay"].map((k) => [s[k]!.state, s[k]!.counted])).toEqual(Array(5).fill(["def", false]));
+    expect(["staffAttendance.calendar", "staffAttendance.leaveTypes", "staffAttendance.startTimes", "staffAttendance.checkIn", "payroll.dayBasis", "payroll.dueDay"].map((k) => [s[k]!.state, s[k]!.counted])).toEqual(Array(6).fill(["def", false]));
+    expect(s["staffAttendance.startTimes"]!.fact).toBe("Teachers by 9:00 am, office staff by 1:30 pm");
     expect(s["payroll.start"]!.fact).toBe("Full payroll from November 2026");
     expect(s["payroll.salaries"]!).toMatchObject({ state: "todo", fact: "2 people have no salary yet" });
   });
 
   it("just tracking payments has no day's pay to set", () => {
     expect(byKey({ ...withStaff, payroll: { ...pay, full: false } })["payroll.dayBasis"]).toBeUndefined();
+  });
+});
+
+describe("setup steps: how the school runs", () => {
+  const ready = { ...empty, session, answered: true, staffCount: 3, classCount: 2, sectionCount: 2, subjectCount: 4 };
+
+  it("who marks is asked while on the default, and settled by saying it's right or by another rule", () => {
+    expect(["todo", "next"]).toContain(byKey(ready)["golive.whoMarks"]!.state);
+    expect(byKey(ready, ["golive.whoMarks"])["golive.whoMarks"]).toMatchObject({ state: "done", counted: true, fact: "Each section's own teachers" });
+    expect(byKey({ ...ready, whoMarks: "any_teacher" })["golive.whoMarks"]!.state).toBe("done");
+    expect(byKey(empty)["golive.whoMarks"]!.state).toBe("wait");
+  });
+
+  it("the defaults page is done once looked over, and for every session", () => {
+    expect(byKey(ready)["golive.defaults"]).toMatchObject({ counted: true });
+    expect(byKey(ready, ["golive.defaults"])["golive.defaults"]).toMatchObject({ state: "done", fact: "You looked these over" });
+    expect(["golive.whoMarks", "golive.defaults"].every((k) => SKIPPABLE.has(k) && SCHOOL_STEPS.has(k))).toBe(true);
+  });
+
+  it("a timetable can wait, until attendance goes by it", () => {
+    expect(byKey(ready)["people.timetable"]).toMatchObject({ later: true, counted: false });
+    expect(byKey(ready)["people.timetable"]!.state).not.toBe("next");
+    for (const f of [{ ...ready, everyPeriod: true }, { ...ready, whoMarks: "timetable" as const }]) {
+      expect(byKey(f)["people.timetable"]).toMatchObject({ later: false, counted: true, fact: "Not made yet, and your attendance goes by it" });
+    }
+    expect(byKey({ ...ready, timetable: "draft" })["people.timetable"]!.fact).toBe("Started, not published yet");
+    expect(byKey({ ...ready, timetable: "published" })["people.timetable"]).toMatchObject({ state: "done", later: false });
   });
 });
 

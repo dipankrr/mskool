@@ -16,6 +16,14 @@ import { MODULE_NAMES_BN, STEP_TEXT_BN, setupCopyBn } from "./copy.bn";
  */
 export type StepCopy = { title: string; cta: string; act: (step: { warn: boolean; attendance?: string }) => string; href: string; time?: string; why?: string };
 
+/** Steps that only appear once this one is done, named on it so nobody thinks they're missing. */
+export const FOLLOWS: Record<string, readonly string[]> = {
+  "staffAttendance.start": ["staffAttendance.calendar", "staffAttendance.leaveTypes", "staffAttendance.startTimes", "staffAttendance.checkIn"],
+};
+
+/** Steps settled by saying the default is right. */
+export const CONFIRMED_HERE = new Set(["golive.whoMarks"]);
+
 const STEPS_EN: Record<string, StepCopy> = {
   "school.details": { title: "School details", cta: "Fill them in", act: () => "/branches?create=details", href: "/branches", time: "2 min", why: "Phone and address print on receipts and report cards." },
   // The logo box opens on the setup page itself.
@@ -33,6 +41,7 @@ const STEPS_EN: Record<string, StepCopy> = {
   "people.students": { title: "Bring in your students", cta: "Add students", act: () => "/students/add-many", href: "/students", time: "About 15 min", why: "Attendance, fees and the family app all need students." },
   "people.subjectTeachers": { title: "Subject teachers", cta: "Assign", act: () => "/teaching?gaps=1", href: "/teaching", time: "10 min", why: "Teachers enter marks only for their own subjects." },
   "people.classTeachers": { title: "Class teachers", cta: "Assign", act: () => "/teaching?gaps=1", href: "/teaching", time: "5 min", why: "Class teachers mark attendance for their section." },
+  "people.timetable": { title: "Timetable", cta: "Make it", act: () => "/timetable", href: "/timetable", time: "About 30 min", why: "Your attendance goes by the timetable." },
   "before.oldDues": { title: "Old dues", cta: "Add dues", act: () => "/fees/setup?step=prev&create=1", href: "/fees/setup?step=prev", time: "About 10 min", why: "So money owed from before is collected with the rest." },
   "before.feesTaken": { title: "Fees taken before mskool", cta: "Pick fees", act: () => "/fees/setup?step=taken", href: "/fees/setup?step=taken", time: "2 min", why: "So families aren't billed twice." },
   "before.oldPayments": { title: "Fees already paid", cta: "Open the sheets", act: () => "/fees/old", href: "/fees/old", time: "About 10 min a class", why: "So families are only asked for what is really due." },
@@ -48,12 +57,15 @@ const STEPS_EN: Record<string, StepCopy> = {
   "exams.grading": { title: "Grading scale", cta: "Make a scale", act: () => "/exams/setup?tab=scales&create=1", href: "/exams/setup?tab=scales", time: "3 min", why: "How marks turn into grades on report cards." },
   "exams.passRules": { title: "Pass rules", cta: "Set the rule", act: () => "/exams/setup?tab=rules&create=1", href: "/exams/setup?tab=rules", time: "3 min", why: "Who passes, and how grace marks work." },
   "exams.reportCard": { title: "Report card design", cta: "Pick a design", act: () => "/print/designs?create=report", href: "/print/designs#report", time: "About 10 min", why: "Needed before the first report cards." },
+  "golive.whoMarks": { title: "Who marks attendance", cta: "See or change", act: () => "/attendance/who-marks", href: "/attendance/who-marks", time: "1 min", why: "So the right teachers can take attendance on the first morning." },
+  "golive.defaults": { title: "Check how things work", cta: "Look them over", act: () => "/setup/check", href: "/setup/check", time: "2 min", why: "mskool chose these so you could start quickly. Change any that isn't how you do it." },
   "golive.staffLogins": { title: "Staff can sign in", cta: "Give codes", act: () => "/staff?tab=notOnApp", href: "/staff?tab=notOnApp", time: "5 min", why: "Teachers mark attendance and marks from their phones." },
   "golive.families": { title: "Families can sign in", cta: "Print codes", act: () => "/print/family-codes", href: "/print/family-codes", time: "5 min a class", why: "Parents see fees, attendance and results on their phones." },
   "staffAttendance.start": { title: "Start staff attendance", cta: "Start", act: () => "/staff/attendance", href: "/staff/attendance", time: "2 min", why: "Everyone starts as present, so it takes about a minute a day." },
   "staffAttendance.leaveTaken": { title: "Leave already taken this year", cta: "Type the days", act: () => "/staff/leave/taken", href: "/staff/leave/taken", time: "5 min", why: "So the leave each person has left is right." },
   "staffAttendance.calendar": { title: "Staff calendar", cta: "Review", act: () => "/staff/calendar", href: "/staff/calendar" },
   "staffAttendance.leaveTypes": { title: "Leave types", cta: "Review", act: () => "/staff/attendance/settings", href: "/staff/attendance/settings" },
+  "staffAttendance.startTimes": { title: "Start times", cta: "Review", act: () => "/staff/attendance/settings", href: "/staff/attendance/settings" },
   "staffAttendance.checkIn": { title: "Check-in on their own phone", cta: "Review", act: () => "/staff/attendance/settings", href: "/staff/attendance/settings" },
   "payroll.start": { title: "Salaries and first month", cta: "Type salaries", act: () => "/payroll", href: "/payroll", time: "About 10 min", why: "Best started at the beginning of a month. It works without staff attendance too." },
   "payroll.salaries": { title: "A salary for everyone", cta: "Add salaries", act: () => "/payroll/salaries", href: "/payroll/salaries", time: "2 min", why: "Someone without a salary is left out of the month's pay." },
@@ -115,14 +127,16 @@ const setupCopyEn = {
   hide: "Hide",
   allDone: "Done",
   joinedPartway: "Joined partway",
-  later: "Next release",
+  later: "Can wait",
+  looksRight: "Looks right",
+  then: (steps: string) => `Then: ${steps}`,
   waitsOn: (on: string, n: number) => [`After ${on.toLowerCase()}`, n === 1 ? "1 step unlocks" : `${n} steps unlock`] as const,
   toDo: (n: number) => `${n} to do`,
   waiting: (n: number) => `${n} waiting`,
   nDone: (n: number) => `${n} done`,
   nDefaults: (n: number) => `${n} using defaults`,
   nSkipped: (n: number) => `${n} skipped`,
-  nLater: (n: number) => `${n} next release`,
+  nLater: (n: number) => `${n} can wait`,
   nextUp: "Next up",
   continue: "Continue",
   stuck: "Stuck?",

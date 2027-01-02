@@ -86,6 +86,13 @@ run once at the end of the walk, not after every change: **still to run**.
       or see a branch, one that shares its name also shows its city, or its code when the city is missing or shared
       (`@repo/contracts/branch-name`, web and phone). The form suggests adding the area and keeps it out of the
       registered name. What parents read and what prints keep the plain name.
+- [x] **39. Setup left out settings that matter on day one** (owner). Three additions. "Who marks attendance" (Go live), done
+      by choosing a rule or by "Looks right". "Timetable" (People), which can wait and isn't counted, until the school marks
+      every period or goes by the timetable. "Check how things work" (`/setup/check`), one page that says each default as
+      what happens, with Change, and "Looks right" at the end. "Looks right" is kept in `setup_step_skips`, so no migration.
+      "Start staff attendance" now names the steps that follow it, and start times are one of them.
+- [x] **40. Settings said families can't see the attendance rank while they could.** With no saved rules the switch showed off
+      (web and phone), and saving any other attendance setting there turned the ranking off. Both now read it as on.
 - [ ] **38. Pictures can't be uploaded from the walk's address.** The development file storage only accepts
       `localhost:3000`. Before going live: the live server's `CORS_ORIGIN` must list `https://web.mskool.in` and
       `https://app.mskool.in`, then run `pnpm storage:cors` once with the live settings.

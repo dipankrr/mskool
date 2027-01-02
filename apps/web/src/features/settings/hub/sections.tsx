@@ -135,7 +135,7 @@ export const INDEX: readonly { id: string; section: SectionId; label: string; kw
 const Loading = () => <Skeleton className="h-[260px] w-full rounded-2xl" />;
 
 /** Saves with the shared toast: "Saved", or "Saved for <branch>" for a branch's own setting. */
-function useSaved() {
+export function useSaved() {
   const { schools, schoolId } = useActiveContext();
   const branch = branchTitle(schools, schoolId);
   return {
@@ -154,7 +154,7 @@ function useSaved() {
 }
 
 /** The one dialog a section has open, if any. */
-function useOpen() {
+export function useOpen() {
   const [open, setOpen] = useState<ReactNode>(null);
   return { open, show: (node: ReactNode) => setOpen(node), close: () => setOpen(null) };
 }
@@ -252,17 +252,16 @@ function StudentsSection() {
 
 /* ---------------------------------- Attendance ----------------------------- */
 
-function AttendanceSection() {
+/**
+ * The branch's attendance rules, and a save that keeps the ones it doesn't
+ * change. A branch that never saved any runs on these same defaults.
+ */
+export function useAttendancePolicy() {
   const { scopeArgs, schoolId, has } = useActiveContext();
-  const { branch, run } = useSaved();
+  const { run } = useSaved();
   const utils = trpc.useUtils();
-  const d = useOpen();
   const policy = trpc.attendance.policy.get.useQuery({ ...scopeArgs(), schoolId: schoolId ?? "" }, { enabled: Boolean(schoolId) && has("attendance:read") });
   const upsert = trpc.attendance.policy.upsert.useMutation();
-  if (!has("attendance:read")) return null;
-  if (policy.isPending) return <Loading />;
-  // The rows save the whole policy, so never from guessed values.
-  if (!policy.isSuccess) return <LoadFailed of={[policy]} />;
   const p = policy.data;
   const cur = {
     markingMode: p?.markingMode ?? "daily",
@@ -270,11 +269,23 @@ function AttendanceSection() {
     thresholdPercentage: p?.thresholdPercentage ?? null,
     lateArrivalMinutes: p?.lateArrivalMinutes ?? 15,
     lateCountsAsPresent: p?.lateCountsAsPresent ?? true,
-    familyRankingVisible: p?.familyRankingVisible ?? false,
+    familyRankingVisible: p?.familyRankingVisible ?? true,
   } as const;
-  const canWrite = has("attendance:update");
   const save = (patch: Partial<typeof cur>) =>
     run(upsert.mutateAsync({ ...scopeArgs(), schoolId: schoolId ?? "", data: { ...cur, ...patch } }), true).then(() => utils.attendance.policy.get.invalidate());
+  // Every save sends the whole policy, so never before it has been read.
+  return { policy, cur, save, canWrite: has("attendance:update") && policy.isSuccess };
+}
+
+function AttendanceSection() {
+  const { has } = useActiveContext();
+  const { branch } = useSaved();
+  const d = useOpen();
+  const { policy, cur, save, canWrite } = useAttendancePolicy();
+  if (!has("attendance:read")) return null;
+  if (policy.isPending) return <Loading />;
+  if (!policy.isSuccess) return <LoadFailed of={[policy]} />;
+  const p = policy.data;
   const modes = [
     { value: "daily" as const, label: r.modeDaily, sub: r.modeDailySub },
     { value: "period_wise" as const, label: r.modePeriod, sub: r.modePeriodSub },
@@ -335,7 +346,7 @@ function AttendanceSection() {
 /* ------------------------------------- Fees -------------------------------- */
 
 /** Fee setup's own editors, opened here as they are (ADR-098: one editor per setting). */
-function FeePanelDialog({ panel, onClose }: { panel: "months" | "late" | "receipts"; onClose: () => void }) {
+export function FeePanelDialog({ panel, onClose }: { panel: "months" | "late" | "receipts"; onClose: () => void }) {
   const data = useSetup();
   const writes = useSetupWrites();
   const title = t.feeDialog[panel];
@@ -356,6 +367,10 @@ function FeePanelDialog({ panel, onClose }: { panel: "months" | "late" | "receip
     </PanelDialog>
   );
 }
+
+/** "₹50", "₹5 / day" or "2%". */
+export const lateFeeText = (rule: { calculationType: string; value: string | number }) =>
+  `${rule.calculationType === "percentage" ? `${Number(rule.value)}%` : `₹${Number(rule.value)}`}${rule.calculationType === "per_day" ? " / day" : ""}`;
 
 function FeesSection() {
   const { scopeArgs, activeSession, has, schoolId } = useActiveContext();
@@ -379,7 +394,7 @@ function FeesSection() {
     { value: "monthly_auto" as const, label: r.billsAuto, sub: r.billsAutoSub },
     { value: "monthly_manual" as const, label: r.billsManual, sub: r.billsManualSub },
   ];
-  const lateValue = rule ? `${rule.calculationType === "percentage" ? `${Number(rule.value)}%` : `₹${Number(rule.value)}`}${rule.calculationType === "per_day" ? " / day" : ""}` : t.notSet;
+  const lateValue = rule ? lateFeeText(rule) : t.notSet;
   return (
     <>
       <Group title={t.groups.charged} foot={t.foot.fees}>

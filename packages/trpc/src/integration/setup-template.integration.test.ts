@@ -3,6 +3,7 @@ import { db } from "@repo/db";
 import {
   academicCalendar,
   academicYears,
+  attendancePolicies,
   classes,
   classResultDefaults,
   classSubjectMappings,
@@ -14,6 +15,7 @@ import {
   sections,
   subjects,
   terms,
+  timetables,
   user,
 } from "@repo/db/schema";
 import { academicService, organizationService, resultSetupService, setupFeesService, setupService, setupTemplateService } from "@repo/services";
@@ -145,6 +147,28 @@ describe("Create all of it", () => {
     expect(over.answered).toBe(false);
     expect(over.steps.find((s) => s.key === "school.details")?.state).not.toBe("skip");
     expect(over.steps.find((s) => s.key === "session.classes")?.state).toBe("done");
+  });
+
+  it("reads who marks and the timetable from the records, and remembers what was looked over", async () => {
+    const step = async (key: string) => (await setupService.getStatus(w.scope)).steps.find((s) => s.key === key)!;
+    expect(await step("golive.whoMarks")).toMatchObject({ counted: true, fact: "Each section's own teachers" });
+    await setupService.skip(w.scope, w.adminId, { step: "golive.defaults" });
+    expect(await step("golive.defaults")).toMatchObject({ state: "done", fact: "You looked these over" });
+    expect(await step("people.timetable")).toMatchObject({ later: true, counted: false });
+
+    const own = { organizationId: w.scope.organizationId, schoolId: w.schoolId };
+    await db.insert(attendancePolicies).values({ ...own, whoMarks: "timetable" });
+    expect(await step("golive.whoMarks")).toMatchObject({ state: "done", fact: "Whoever the timetable says" });
+    expect(await step("people.timetable")).toMatchObject({ later: false, counted: true });
+    const table = { ...own, academicYearId: w.yearId, setup: {} as never };
+    await db.insert(timetables).values({ ...table, status: "draft" });
+    expect((await step("people.timetable")).fact).toBe("Started, not published yet");
+    await db.insert(timetables).values({ ...table, status: "published", effectiveFrom: "2026-12-20", publishedAt: new Date() });
+    expect((await step("people.timetable")).state).toBe("done");
+
+    await db.delete(timetables).where(eq(timetables.schoolId, w.schoolId));
+    await db.delete(attendancePolicies).where(eq(attendancePolicies.schoolId, w.schoolId));
+    await setupService.unskip(w.scope, { step: "golive.defaults" });
   });
 
   it("checks the draft's terms only when it will write them", async () => {

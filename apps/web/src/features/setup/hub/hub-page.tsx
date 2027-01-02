@@ -51,7 +51,8 @@ import { isFinishingLater, startGuide } from "../guide/guide-state";
 import { isUntouched } from "../guide/logic";
 import { SetupLoadError } from "../shared/ui";
 
-import { MODULES, STEPS, setupCopy as t, stepTitle } from "./copy";
+import { CONFIRMED_HERE, FOLLOWS, MODULES, STEPS, setupCopy as t, stepTitle } from "./copy";
+import { LooksRight } from "./looks-right";
 import { useSetupStatus, type SetupStatus, type SetupStepRow } from "./use-setup-status";
 
 const ICON: Record<SetupModuleKey, LucideIcon> = {
@@ -308,7 +309,7 @@ function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen
 
   const act = mod.steps.filter((s) => s.state === "next" || (s.state === "todo" && !s.later));
   const later = mod.steps.filter((s) => s.later && !SETTLED.has(s.state));
-  const wait = mod.steps.filter((s) => s.state === "wait");
+  const wait = mod.steps.filter((s) => s.state === "wait" && !s.later);
   const settled = mod.steps.filter((s) => SETTLED.has(s.state));
   const n = (st: string) => settled.filter((s) => s.state === st).length;
   const settledBits = [
@@ -385,6 +386,9 @@ function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen
                 <span>
                   <b className="font-semibold text-ink-2">{lead}</b>, {rest}
                   <small className="mt-px block text-xs text-faint">{rows.map((r) => titleOf(r.key)).join(" · ")}</small>
+                  {rows.map((r) => (
+                    <Follows key={r.key} step={r.key} />
+                  ))}
                 </span>
               </div>
             );
@@ -415,6 +419,12 @@ function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen
       ) : null}
     </Card>
   );
+}
+
+/** What comes after this step, for the ones that stay hidden until it is done. */
+function Follows({ step }: { step: string }) {
+  const next = FOLLOWS[step];
+  return next ? <small className="mt-0.5 block text-xs text-muted-foreground">{t.then(next.map(titleOf).join(", "))}</small> : null;
 }
 
 function Mark({ state }: { state: SetupStepRow["state"] }) {
@@ -456,6 +466,7 @@ function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }
         </b>
         <div className={cn("text-[13px]", step.warn ? "text-caution" : "text-muted-foreground")}>{step.fact}</div>
         {isNext && c?.why ? <div className="mt-0.5 text-[12.5px] text-ink-2">{c.why}</div> : null}
+        <Follows step={step.key} />
       </div>
       <div className="col-start-2 flex items-center gap-1.5 sm:col-start-auto">
         {step.locked ? <span className="text-[12.5px] text-muted-foreground">{t.locked}</span> : null}
@@ -474,7 +485,7 @@ function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }
             {c.cta}
           </Link>
         ) : null}
-        {canWrite && !step.locked ? <SkipMenu step={step} /> : null}
+        {canWrite && !step.locked ? CONFIRMED_HERE.has(step.key) ? <LooksRight step={step.key} /> : <SkipMenu step={step} /> : null}
       </div>
     </div>
   );
@@ -495,7 +506,7 @@ function LaterRow({ step }: { step: SetupStepRow }) {
         </b>
         <div className="text-[12.5px] text-muted-foreground">{step.fact}</div>
       </div>
-      {c ? (
+      {c && !step.locked ? (
         <Link href={c.act(step)} onClick={() => startGuide(schoolId, step.key)} className={btn.ghostSm}>
           {c.cta}
         </Link>
@@ -547,6 +558,7 @@ const SKIPPABLE = new Set([
   "session.calendar",
   "people.classTeachers",
   "people.subjectTeachers",
+  "people.timetable",
   "before.oldDues",
   "before.feesTaken",
   "before.oldPayments",

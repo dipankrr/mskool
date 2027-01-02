@@ -64,8 +64,12 @@ export type SetupFacts = {
   sectionsBefore: number;
   /** Sections with students: an empty one has no attendance to bring in. */
   sectionsInUse: number;
+  whoMarks: "section_teachers" | "timetable" | "any_teacher" | "chosen";
+  /** Attendance is taken every period, not once a day. */
+  everyPeriod: boolean;
+  timetable: "none" | "draft" | "published";
   /** Null until the office starts it. */
-  staffAttendance: { startsOn: string; leaveTakenPeople: number; calendarChanges: number; leaveTypes: number; checkIn: boolean } | null;
+  staffAttendance: { startsOn: string; leaveTakenPeople: number; calendarChanges: number; leaveTypes: number; checkIn: boolean; teachingStartsAt: string; officeStartsAt: string } | null;
   payroll: { firstMonth: string; full: boolean; noSalary: number; dayBasis: "month" | "fixed_26" | "fixed_30"; dueDay: number } | null;
 };
 
@@ -80,7 +84,10 @@ type StepDef = {
   open?: (f: SetupFacts) => boolean;
   midYear?: boolean;
   optional?: boolean;
-  later?: boolean;
+  /** A school can run without it for now: listed, never counted or next. */
+  later?: (f: SetupFacts) => boolean;
+  /** A default the school should look at: saying it's right settles the step, and this line then replaces the fact. */
+  confirmed?: (f: SetupFacts) => string;
   /** Offered as next ahead of earlier steps while it is to do. */
   first?: boolean;
   show?: (f: SetupFacts) => boolean;
@@ -90,6 +97,22 @@ type StepDef = {
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const day = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** "09:00:00" as "9:00 am". */
+const clock = (time: string) => {
+  const [h = 0, m = 0] = time.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};
+
+/** Attendance goes by the timetable, so the school can't leave it for later. */
+const needsTimetable = (f: SetupFacts) => f.everyPeriod || f.whoMarks === "timetable";
+
+const WHO_MARKS: Record<SetupFacts["whoMarks"], string> = {
+  section_teachers: "Each section's own teachers",
+  timetable: "Whoever the timetable says",
+  any_teacher: "Any teacher, any section",
+  chosen: "The teachers you picked for each section",
+};
 
 const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 /** Started more than a week into a leave year (April to March), so some leave was used before. */
@@ -250,6 +273,20 @@ export const SETUP_STEPS: StepDef[] = [
         : { state: "todo", fact: `${n(f.sectionsNoClassTeacher, "section")} without a class teacher` },
   },
 
+  {
+    key: "people.timetable",
+    module: "people",
+    title: "Timetable",
+    needs: ["people.teachers", "session.classSubjects"],
+    later: (f) => !needsTimetable(f),
+    base: (f) =>
+      f.timetable === "published"
+        ? { state: "done", fact: "Published" }
+        : f.timetable === "draft"
+          ? { state: "todo", fact: "Started, not published yet" }
+          : { state: "todo", fact: needsTimetable(f) ? "Not made yet, and your attendance goes by it" : "Not made yet. Your school can run without it" },
+  },
+
   // Fees
   {
     key: "fees.settings",
@@ -391,6 +428,22 @@ export const SETUP_STEPS: StepDef[] = [
 
   // Go live
   {
+    key: "golive.whoMarks",
+    module: "golive",
+    title: "Who marks attendance",
+    needs: ["people.teachers"],
+    base: (f) => ({ state: f.whoMarks === "section_teachers" ? "todo" : "done", fact: WHO_MARKS[f.whoMarks] }),
+    confirmed: (f) => WHO_MARKS[f.whoMarks],
+  },
+  {
+    key: "golive.defaults",
+    module: "golive",
+    title: "Check how things work",
+    needs: ["session.create"],
+    base: () => ({ state: "todo", fact: "Late marks, what parents see, late fee, notices: as mskool set them" }),
+    confirmed: () => "You looked these over",
+  },
+  {
     key: "golive.staffLogins",
     module: "golive",
     title: "Staff can sign in",
@@ -494,6 +547,13 @@ export const SETUP_STEPS: StepDef[] = [
     base: (f) => ({ state: "def", fact: f.staffAttendance!.leaveTypes ? n(f.staffAttendance!.leaveTypes, "leave type") : "No leave types" }),
   },
   {
+    key: "staffAttendance.startTimes",
+    module: "staffAttendance",
+    title: "Start times",
+    show: (f) => f.staffAttendance !== null,
+    base: (f) => ({ state: "def", fact: `Teachers by ${clock(f.staffAttendance!.teachingStartsAt)}, office staff by ${clock(f.staffAttendance!.officeStartsAt)}` }),
+  },
+  {
     key: "staffAttendance.checkIn",
     module: "staffAttendance",
     title: "Check-in on their own phone",
@@ -540,7 +600,7 @@ export const SETUP_STEPS: StepDef[] = [
  * Skipped for good, not just for the session it was skipped in: these belong
  * to the school, so a new session doesn't ask for them again.
  */
-export const SCHOOL_STEPS = new Set(["school.details", "school.logo", "fees.heads", "exams.subjectTypes", "exams.grading", "exams.passRules", "exams.reportCard", "golive.staffLogins", "staffAttendance.start", "payroll.start"]);
+export const SCHOOL_STEPS = new Set(["school.details", "school.logo", "fees.heads", "exams.subjectTypes", "exams.grading", "exams.passRules", "exams.reportCard", "golive.whoMarks", "golive.defaults", "golive.staffLogins", "staffAttendance.start", "payroll.start"]);
 
 /** The first step of a module a school can run without. */
 const MODULE_STARTS = new Set(["staffAttendance.start", "payroll.start"]);
@@ -556,7 +616,12 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
   const bases = new Map(shown.map((d) => [d.key, d.base(facts)]));
   for (const d of shown) {
     const b = bases.get(d.key)!;
-    state.set(d.key, b.state === "todo" && skipped.has(d.key) ? "skip" : b.state);
+    if (b.state === "todo" && d.confirmed && skipped.has(d.key)) bases.set(d.key, { state: "done", fact: d.confirmed(facts) });
+    else if (b.state === "todo" && skipped.has(d.key)) {
+      state.set(d.key, "skip");
+      continue;
+    }
+    state.set(d.key, bases.get(d.key)!.state);
   }
   const waits = (d: StepDef) => (d.open?.(facts) ? [] : (d.needs ?? []));
   // A "first" step that is ready to do takes "next" ahead of the list order.
@@ -566,6 +631,7 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
   let nextGiven = false;
   for (const d of shown) {
     const b = bases.get(d.key)!;
+    const later = Boolean(d.later?.(facts));
     let s = state.get(d.key)!;
     let waitsOn: string | null = null;
     if (s === "todo") {
@@ -573,7 +639,7 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
       if (unmet) {
         s = "wait";
         waitsOn = titles.get(unmet) ?? null;
-      } else if (!nextGiven && !d.later && (!firstReady || firstReady === d)) {
+      } else if (!nextGiven && !later && (!firstReady || firstReady === d)) {
         s = "next";
         nextGiven = true;
       }
@@ -587,16 +653,16 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
       waitsOn,
       midYear: Boolean(d.midYear) && isMidYear(facts),
       optional: Boolean(d.optional),
-      // A "next release" step the school settled with a default isn't waiting on anything.
-      later: Boolean(d.later) && b.state !== "def",
+      // Once it's made, it isn't waiting for later any more.
+      later: later && b.state === "todo",
       // "Not now" leaves a whole module out, so it isn't work done either.
-      counted: !d.later && b.state !== "def" && !(s === "skip" && MODULE_STARTS.has(d.key)),
+      counted: !later && b.state !== "def" && !(s === "skip" && MODULE_STARTS.has(d.key)),
     });
   }
   return out;
 }
 
-/** Steps a school may skip on purpose. Required ones (session, classes…) can't be. */
+/** Steps a school may skip on purpose, and those it confirms by the same call ("Looks right"). Required ones (session, classes…) can't be. */
 export const SKIPPABLE = new Set([
   "school.details",
   "school.logo",
@@ -616,6 +682,9 @@ export const SKIPPABLE = new Set([
   "exams.grading",
   "exams.passRules",
   "exams.reportCard",
+  "people.timetable",
+  "golive.whoMarks",
+  "golive.defaults",
   "golive.staffLogins",
   "golive.families",
   "staffAttendance.start",

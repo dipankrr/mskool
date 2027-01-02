@@ -4,6 +4,7 @@ import { db } from "@repo/db";
 import {
   academicCalendar,
   academicYears,
+  attendancePolicies,
   classes,
   classSubjectMappings,
   dailyAttendanceStatus,
@@ -46,6 +47,7 @@ import {
   subjects,
   subjectTypes,
   terms,
+  timetables,
 } from "@repo/db/schema";
 import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { assertFirstDayFree, requireSchoolId, setFeesStartFor } from "./academic.service";
@@ -87,7 +89,7 @@ async function currentSession(schoolId: string) {
 async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffAttendance" | "payroll">> {
   const [[att], [pay], [way], totals] = await Promise.all([
     db
-      .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay })
+      .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay, teachingStartsAt: staffAttendanceSettings.teachingStartsAt, officeStartsAt: staffAttendanceSettings.officeStartsAt })
       .from(staffAttendanceSettings)
       .where(eq(staffAttendanceSettings.schoolId, schoolId)),
     db
@@ -118,7 +120,7 @@ async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffA
     }),
   ]);
   return {
-    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: totals.taken, calendarChanges: totals.changes, leaveTypes: totals.types, checkIn: att.way !== "off" } : null,
+    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: totals.taken, calendarChanges: totals.changes, leaveTypes: totals.types, checkIn: att.way !== "off", teachingStartsAt: att.teachingStartsAt, officeStartsAt: att.officeStartsAt } : null,
     payroll: pay ? { ...pay, full: way?.way === "full", noSalary: totals.noSalary } : null,
   };
 }
@@ -143,6 +145,7 @@ async function loadFacts(schoolId: string) {
     activeClasses,
     totals,
     staffPay,
+    [marking],
   ] = await Promise.all([
     currentSession(schoolId),
     db
@@ -183,6 +186,10 @@ async function loadFacts(schoolId: string) {
       payments: db.select({ total: count() }).from(feePayments).where(bySchool(feePayments)),
     }),
     staffPayFacts(schoolId),
+    db
+      .select({ who: attendancePolicies.whoMarks, mode: attendancePolicies.markingMode })
+      .from(attendancePolicies)
+      .where(eq(attendancePolicies.schoolId, schoolId)),
   ]);
   const classIds = activeClasses.map((c) => c.id);
   const paymentCount = totals.payments;
@@ -239,6 +246,9 @@ async function loadFacts(schoolId: string) {
     reportCardDesigns: 0,
     sectionsBefore: 0,
     sectionsInUse: 0,
+    whoMarks: marking?.who ?? "section_teachers",
+    everyPeriod: marking?.mode === "period_wise",
+    timetable: "none",
     ...staffPay,
   };
 
@@ -386,6 +396,9 @@ async function loadFacts(schoolId: string) {
         // Only whether there is one.
         calendarDays: db.select({ one: sql`1` }).from(academicCalendar).where(inYear(academicCalendar)).limit(1),
         billed: db.select({ one: sql`1` }).from(studentFeeAssignments).where(inYear(studentFeeAssignments)).limit(1),
+        // One draft, and a row for each time it was published.
+        timetables: db.select({ total: count() }).from(timetables).where(inYear(timetables)),
+        published: db.select({ total: count() }).from(timetables).where(and(inYear(timetables), eq(timetables.status, "published"))),
         marked: db.select({ one: sql`1` }).from(dailyAttendanceStatus).where(inYear(dailyAttendanceStatus)).limit(1),
       }),
     ]);
@@ -399,6 +412,7 @@ async function loadFacts(schoolId: string) {
     const mappedSet = new Set(mapped.map((m) => m.classId));
     const planned = new Set(plans.map((p) => p.classId));
     const withClassTeacher = new Set(classTeacherSections.map((s) => s.sectionId));
+    facts.timetable = sums.published > 0 ? "published" : sums.timetables > 0 ? "draft" : "none";
     facts.termCount = sums.terms;
     facts.sectionCount = sectionRows.length;
     facts.classesNoSection = classIds.filter((id) => !sectioned.has(id)).length;

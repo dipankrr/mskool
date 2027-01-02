@@ -33,7 +33,7 @@ export const setupStepSchema = z.object({
   /** Steps for joining partway are tagged. */
   midYear: z.boolean(),
   optional: z.boolean(),
-  /** Built in a later release: listed so it isn't forgotten. */
+  /** The school can run without it for now: listed so it isn't forgotten. */
   later: z.boolean(),
   /** Counted in "N of M done". Defaults are not. */
   counted: z.boolean(),
