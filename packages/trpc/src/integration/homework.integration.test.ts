@@ -523,7 +523,10 @@ describe("homework (ADR-064)", () => {
       .slice(0, 10);
     const strip = await homeworkService.week(access, dueWeek, dueDay);
     expect(strip.dayItems.some((h) => h.id === hw.id)).toBe(true);
-    expect(strip.weekDays.find((d) => d.day === dueDay)?.count ?? 0).toBeGreaterThanOrEqual(strip.dayItems.length);
+    // The strip is Monday to Saturday: run on a Saturday, this homework is due on a Sunday it leaves out.
+    const dueCount = strip.weekDays.find((d) => d.day === dueDay)?.count;
+    if (new Date(`${dueDay}T12:00:00Z`).getUTCDay() === 0) expect(dueCount).toBeUndefined();
+    else expect(dueCount ?? 0).toBeGreaterThanOrEqual(strip.dayItems.length);
 
     // Mark the owned child Not done on work due an hour ago.
     const past = new Date(Date.now() - 3600_000);
