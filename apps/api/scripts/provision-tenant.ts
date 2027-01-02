@@ -42,11 +42,14 @@ Usage: pnpm db:provision -- \\
   --school-code SPS-MAIN \\
   --admin-name "Asha Rao" \\
   --admin-phone 9876543210 \\
-  [--board cbse]
+  [--board cbse] [--web-url https://web.mskool.in]
 
   A new joining code for an admin who has not joined yet:
   pnpm db:provision -- --reissue-code --admin-phone 9876543210
 `;
+
+/** Where a school signs in. Not WEB_APP_URL: in a developer's .env that is localhost, which must never reach a school. */
+const LIVE_WEB_URL = "https://web.mskool.in";
 
 /** The same 10-digit rule as the app: a leading +91 or 0 is dropped. */
 function phoneDigits(raw: string): string {
@@ -71,13 +74,16 @@ function readOptions() {
       "admin-name": { type: "string" },
       "admin-phone": { type: "string" },
       board: { type: "string", default: "cbse" },
+      "web-url": { type: "string", default: LIVE_WEB_URL },
       "reissue-code": { type: "boolean", default: false },
     },
   });
 
+  const webUrl = values["web-url"]!.replace(/\/+$/, "");
+
   if (values["reissue-code"]) {
     if (!values["admin-phone"]) throw new Error(`Missing: --admin-phone\n${USAGE}`);
-    return { reissue: true as const, adminPhone: phoneDigits(values["admin-phone"]) };
+    return { reissue: true as const, adminPhone: phoneDigits(values["admin-phone"]), webUrl };
   }
 
   const required = [
@@ -102,23 +108,44 @@ function readOptions() {
     adminName: values["admin-name"]!.trim(),
     adminPhone: phoneDigits(values["admin-phone"]!),
     board: values.board!,
+    webUrl,
   };
 }
 
-function printCode(invite: { code: string; expiresAt: string; phone: string }) {
-  const until = new Date(invite.expiresAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+function printCode(invite: { code: string; expiresAt: string; phone: string }, webUrl: string) {
+  const until = new Date(invite.expiresAt).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
   console.log(`
-Ready. The admin signs in to the app with:
+Ready. The admin signs in with:
 
+  Website       ${webUrl}/login
   Phone         ${invite.phone}
   Joining code  ${invite.code}   (works once, until ${until})
 
 They type the phone, then the code, then choose their own password.
+
+Message to send them (copy from here):
+--------------------------------------
+Welcome to mSkool! Your school is ready.
+
+1. Open ${webUrl}/login on a computer
+2. Enter your phone number: ${invite.phone}
+3. Enter your joining code: ${invite.code}
+4. Choose your own password
+
+The code works once, until ${until}. Please don't share it.
+--------------------------------------
 `);
 }
 
 /** A fresh code for an admin record that exists but has not joined yet. */
-async function reissue(phone: string) {
+async function reissue(phone: string, webUrl: string) {
   const rows = await db
     .select({ id: staff.id, organizationId: staff.organizationId, userId: staff.userId })
     .from(staff)
@@ -134,7 +161,7 @@ async function reissue(phone: string) {
   // The actor is the admin's own login: the code is for them, and nobody else
   // in a brand-new organisation could have issued it.
   const invite = await staffLoginService.invite(row.organizationId, row.id, row.userId);
-  printCode(invite);
+  printCode(invite, webUrl);
 }
 
 async function provision(options: Exclude<ReturnType<typeof readOptions>, { reissue: true }>) {
@@ -250,13 +277,13 @@ async function provision(options: Exclude<ReturnType<typeof readOptions>, { reis
   console.log(`  + admin ${options.adminName} (ADMIN-001), org admin`);
 
   const invite = await staffLoginService.invite(made.organizationId, made.staffId, made.userId);
-  printCode(invite);
+  printCode(invite, options.webUrl);
 }
 
 async function main() {
   const options = readOptions();
   if (options.reissue) {
-    await reissue(options.adminPhone);
+    await reissue(options.adminPhone, options.webUrl);
   } else {
     await provision(options);
   }

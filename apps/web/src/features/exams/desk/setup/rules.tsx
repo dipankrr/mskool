@@ -28,7 +28,7 @@ export function RulesSection() {
   const rules = usePassRules();
   const defaults = useYearDefaults();
   const older = useOlderRule();
-  const showOlder = older && defaults.data && !defaults.data.find((d) => d.classId === null)?.passRuleId;
+  const showOlder = older && defaults.data && !defaults.data.some((d) => d.classId === null && (d.passRuleId || d.noPassFail));
   const utils = trpc.useUtils();
   const preset = trpc.exam.resultsV2.passRules.applyPreset.useMutation();
   const retire = trpc.exam.resultsV2.passRules.deactivate.useMutation();
@@ -173,7 +173,7 @@ function RuleDialog({ rule, subjects, subjectName, onClose }: { rule: PassRule |
   const [pass, setPass] = useState(rule?.subjectPassPercent ? plain(rule.subjectPassPercent) : "33");
   const [min, setMin] = useState(rule?.minSubjects ? String(rule.minSubjects) : "");
   const [must, setMust] = useState<string[]>(rule?.mustPassSubjectIds ?? []);
-  const [grades, setGrades] = useState(rule?.failingGrades.join(", ") ?? "");
+  const [grades, setGrades] = useState<string[]>(rule?.failingGrades ?? []);
   const [overall, setOverall] = useState(rule?.overallPercentMin ? plain(rule.overallPercentMin) : "");
   const [graceOn, setGraceOn] = useState(Boolean(rule?.grace));
   const [per, setPer] = useState(rule?.grace ? plain(rule.grace.perSubject) : "5");
@@ -192,7 +192,7 @@ function RuleDialog({ rule, subjects, subjectName, onClose }: { rule: PassRule |
         subjectPassPercent: pass.trim() || null,
         minSubjects: min.trim() ? Number(min) : null,
         mustPassSubjectIds: must,
-        failingGrades: grades.split(",").map((g) => g.trim().toUpperCase()).filter(Boolean),
+        failingGrades: grades,
         overallPercentMin: overall.trim() || null,
         grace: graceOn ? { perSubject: per.trim() || "0", total: total.trim() || "0" } : null,
         absentFailsPaper: absentFails,
@@ -238,9 +238,7 @@ function RuleDialog({ rule, subjects, subjectName, onClose }: { rule: PassRule |
             })}
         </div>
       </div>
-      <Field label={c.rules.failingGrades} hint={c.rules.failingGradesHelp}>
-        <input className={inputClass} value={grades} onChange={(ev) => setGrades(ev.target.value)} placeholder="E" />
-      </Field>
+      <FailingGrades value={grades} onChange={setGrades} />
       <div className="grid gap-3 rounded-[12px] bg-sunk p-3.5">
         <div className="flex items-center gap-3">
           <span className="flex-1 text-[13.5px] font-semibold">{c.rules.grace}</span>
@@ -270,6 +268,52 @@ function RuleDialog({ rule, subjects, subjectName, onClose }: { rule: PassRule |
   );
 }
 
+/** The grades on the school's scales, to tick: one typed in any other way would never match. */
+function FailingGrades({ value, onChange }: { value: string[]; onChange: (grades: string[]) => void }) {
+  const scales = useScales();
+  const active = (scales.data ?? []).filter((s) => s.isActive);
+  const onScale = new Set(active.flatMap((s) => s.bands.map((b) => b.gradeLabel)));
+  // One kept from before that no scale has now: still there to untick.
+  const rest = value.filter((g) => !onScale.has(g));
+  const groups = [...active.map((s) => ({ key: s.id, name: s.name, grades: [...new Set(s.bands.map((b) => b.gradeLabel))] })), ...(rest.length ? [{ key: "rest", name: c.rules.notOnScale, grades: rest }] : [])];
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-[13px] font-semibold">{c.rules.failingGrades}</span>
+      {scales.isLoading ? (
+        <Skeleton className="h-7" />
+      ) : groups.length === 0 ? (
+        <p className="text-[12.5px] text-muted-foreground">{c.rules.noScales}</p>
+      ) : (
+        groups.map((g) => (
+          <div key={g.key} role="group" aria-label={`${c.rules.failingGrades}: ${g.name}`} className="flex flex-wrap items-center gap-1.5">
+            {groups.length > 1 ? <span className="w-full text-[12.5px] text-muted-foreground">{g.name}</span> : null}
+            {g.grades.map((label) => {
+              const on = value.includes(label);
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onChange(on ? value.filter((x) => x !== label) : [...value, label])}
+                  className={cn("flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium", on ? "bg-primary-tint text-primary-strong" : "bg-sunk")}
+                >
+                  <Tick on={on} className="size-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        ))
+      )}
+      <span className="text-[12.5px] text-muted-foreground">{c.rules.failingGradesHelp}</span>
+    </div>
+  );
+}
+
+const NO_PASS_FAIL = "none";
+/** What the rule list shows for a row: "" = nothing of its own. */
+const ruleValue = (d: { passRuleId: string | null; noPassFail: boolean } | null) => (d?.noPassFail ? NO_PASS_FAIL : (d?.passRuleId ?? ""));
+
 function DefaultsCard({ rules }: { rules: PassRule[] }) {
   const { base, yearId, has } = useExamBase();
   const defaults = useYearDefaults();
@@ -281,14 +325,16 @@ function DefaultsCard({ rules }: { rules: PassRule[] }) {
   const rowOf = (classId: string | null) => (defaults.data ?? []).find((d) => d.classId === classId) ?? null;
   const activeScales = (scales.data ?? []).filter((s) => s.isActive);
 
-  const change = async (classId: string | null, patch: { passRuleId?: string | null; gradingScaleId?: string | null }) => {
+  const change = async (classId: string | null, patch: { rule?: string; gradingScaleId?: string | null }) => {
     const was = rowOf(classId);
+    const rule = patch.rule ?? ruleValue(was);
     try {
       await save.mutateAsync({
         ...base,
         academicYearId: yearId,
         forClassId: classId,
-        passRuleId: patch.passRuleId !== undefined ? patch.passRuleId : (was?.passRuleId ?? null),
+        passRuleId: rule === "" || rule === NO_PASS_FAIL ? null : rule,
+        noPassFail: rule === NO_PASS_FAIL,
         gradingScaleId: patch.gradingScaleId !== undefined ? patch.gradingScaleId : (was?.gradingScaleId ?? null),
       });
       await Promise.all([utils.exam.resultsV2.defaults.invalidate(), utils.exam.resultsV2.class.invalidate()]);
@@ -321,8 +367,9 @@ function DefaultsCard({ rules }: { rules: PassRule[] }) {
                 <tr key={r.id ?? "school"} className={cn(r.id === null && "bg-sunk/50")}>
                   <td className={cn(td, "pl-[18px] font-semibold")}>{r.label}</td>
                   <td className={td}>
-                    <select className={cn(selectClass, "h-8 min-w-[200px]")} disabled={!canEdit || save.isPending} value={d?.passRuleId ?? ""} onChange={(ev) => void change(r.id, { passRuleId: ev.target.value || null })}>
+                    <select className={cn(selectClass, "h-8 min-w-[200px]")} disabled={!canEdit || save.isPending} value={ruleValue(d)} onChange={(ev) => void change(r.id, { rule: ev.target.value })}>
                       <option value="">{r.id === null ? c.rules.noRule : c.rules.followSchool}</option>
+                      <option value={NO_PASS_FAIL}>{c.made.noPassFail}</option>
                       {rules.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.name}

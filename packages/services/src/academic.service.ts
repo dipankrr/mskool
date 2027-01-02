@@ -22,6 +22,7 @@ import {
   classes,
   exams,
   examSubjectSchedules,
+  feeSessionSettings,
   scopeNodes,
   sections,
   studentEnrollments,
@@ -150,6 +151,38 @@ async function assertSessionNameFree(tx: Tx, schoolId: string, name: string, exc
     [name],
     (taken) => `This branch already has a session named ${taken}. Pick a different name.`,
   );
+}
+
+/** Joined after the session's first day, but in that same month. */
+const inFirstMonth = (startDate: string, firstDay: string | null) =>
+  firstDay !== null && firstDay > startDate && firstDay.slice(0, 7) === startDate.slice(0, 7);
+
+/**
+ * A school that joins in the session's first month brings in its fees from the
+ * session's start, without being asked (ADR-113 asks the others): no whole month
+ * was missed, and counting from the 10th would only cut that month short where
+ * joining months are prorated. Call it after `assertFirstDayFree`, when the first
+ * day changes: nobody is billed then. Moved to a later month, they are asked again.
+ */
+export async function setFeesStartFor(
+  tx: Pick<typeof db, "insert" | "update">,
+  year: { id: string; organizationId: string; schoolId: string; startDate: string },
+  change: { from: string | null; to: string | null },
+) {
+  if (inFirstMonth(year.startDate, change.to)) {
+    await tx
+      .insert(feeSessionSettings)
+      .values({ organizationId: year.organizationId, schoolId: year.schoolId, academicYearId: year.id, billFromStart: true })
+      .onConflictDoUpdate({
+        target: [feeSessionSettings.schoolId, feeSessionSettings.academicYearId],
+        set: { billFromStart: true, updatedAt: new Date() },
+      });
+  } else if (inFirstMonth(year.startDate, change.from)) {
+    await tx
+      .update(feeSessionSettings)
+      .set({ billFromStart: null })
+      .where(and(eq(feeSessionSettings.schoolId, year.schoolId), eq(feeSessionSettings.academicYearId, year.id)));
+  }
 }
 
 const children = (n: number) => (n === 1 ? "1 child" : `${n} children`);
@@ -356,9 +389,9 @@ export class AcademicService {
     }
 
     assertSessionLength(input.startDate, input.endDate);
-    const [academicYear] = await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       await assertSessionNameFree(tx, schoolId, input.name);
-      return tx
+      const [academicYear] = await tx
         .insert(academicYears)
         .values({
           ...input,
@@ -373,13 +406,14 @@ export class AcademicService {
           originalEndDate: input.endDate,
         })
         .returning();
+
+      if (!academicYear) {
+        throw new Error("Failed to create academic year.");
+      }
+
+      await setFeesStartFor(tx, academicYear, { from: null, to: academicYear.onMskoolFrom });
+      return academicYear;
     });
-
-    if (!academicYear) {
-      throw new Error("Failed to create academic year.");
-    }
-
-    return academicYear;
   }
 
   /**
@@ -574,6 +608,9 @@ export class AcademicService {
       }
 
       const [academicYear] = await tx.update(academicYears).set(input).where(where).returning();
+      if (academicYear && onMskoolFrom !== before.onMskoolFrom) {
+        await setFeesStartFor(tx, academicYear, { from: before.onMskoolFrom, to: onMskoolFrom });
+      }
       return academicYear ?? null;
     });
   }

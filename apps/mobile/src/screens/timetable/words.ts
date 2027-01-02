@@ -4,10 +4,13 @@ import type { inferRouterOutputs } from "@trpc/server";
 import { teachersOf, type TimetableLesson } from "@repo/contracts/timetable";
 import type { Board } from "@repo/contracts/timetable-board";
 
+import { formatClock, weekdaySpan } from "../../lib/format";
+import { timetableCopy as c } from "./timetable-copy";
 import { LABEL_TONE, classTones, subjectTones, type LessonTone } from "./tones";
 
 /** As it arrives: dates are strings on the wire. */
 export type Bundle = inferRouterOutputs<AppRouter>["timetable"]["get"];
+export type DueChange = inferRouterOutputs<AppRouter>["timetable"]["publishCheck"]["dueChanges"][number];
 type Lesson = Pick<TimetableLesson, "subjectId" | "label">;
 
 /** "8 A" from "Class 8" and "A"; a section already called "8A" stays as it is. */
@@ -23,6 +26,19 @@ export function cutName(name: string): string {
   return two ? `${one.charAt(0)}. ${two.slice(0, 3)}` : one.slice(0, 4);
 }
 const first = (name: string) => name.trim().split(/\s+/)[0] ?? "";
+
+/** "Mita Roy: Mon to Sat 6:30 am, was 9:00 am", a few of them, and how many more there are. */
+export function dueLines(changes: readonly DueChange[], show = 5): string[] {
+  const lines = changes.slice(0, show).map((x) => {
+    const same = new Map<string, { days: number[]; before: string; after: string }>();
+    for (const d of x.days) {
+      const key = `${d.before}|${d.after}`;
+      same.set(key, { ...d, days: [...(same.get(key)?.days ?? []), d.weekday] });
+    }
+    return c.dueChange(x.name, [...same.values()].map((s) => c.dueWas(weekdaySpan(s.days), formatClock(s.after), formatClock(s.before))).join("; "));
+  });
+  return changes.length > show ? [...lines, c.more(changes.length - show)] : lines;
+}
 
 /** Names and colours for everything in one copy of the timetable. */
 export function wordsOf(bundle: Bundle) {

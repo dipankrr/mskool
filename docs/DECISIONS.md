@@ -4962,6 +4962,10 @@ charge late fees and send reminders for money that was paid.
 **Consequences.** A new fee read that families can see must check `held`. A new road to a bill must
 use `billOne` or `billTogether`. "Bulk collect" (many students paying today) is a different feature and is not this.
 
+**Since 2027-01-01:** a school whose first day is after the session start but in that same month is not asked
+"from when". Setting that day saves the session start for it (`setFeesStartFor`), and the sheet can still change it
+until billing starts. Moving the first day to a later month clears the answer, so the school is asked.
+
 ## ADR-114 - The new family look, starting with Attendance
 
 **Context.** The owner found the family app plain and asked for a premium, lightly playful one that
@@ -5654,3 +5658,46 @@ repeats, and a unique index would fail to build on them. So there is no migratio
 
 **Consequences.** A login that follows a parent's phone still moves after the contact is saved, not in the same
 transaction. Repeats already in the data stay until someone edits them.
+## ADR-134 - A class can have no pass or fail
+
+**Status:** accepted 2027-01-01. Adds to ADR-118.
+
+**Context.** Nursery, LKG and UKG give marks or grades but nobody passes or fails. "No pass/fail" could only be
+picked on one class's one term or final at a time, and no screen offered it for a single exam.
+
+**Decision.**
+
+- **It is a choice of the class for the year** (`class_result_defaults.no_pass_fail`, migration 0107), next to its
+  pass rule. It covers every exam, term and the final. A row has a rule or this, never both.
+- **The nearest choice wins:** a rule on this class's own result, then the class, then a rule on the result for
+  every class, then the school. The school's row can have it too; a class with its own rule still passes and fails.
+- **Marks, totals, grades and ranks stay.** Only pass, fail and the reasons go.
+- **Asked while setting up**, by tapping classes under Passing. It isn't ticked for anyone: schools differ.
+  Later it is in Exam setup, Pass rules, on web and phone. Copying a branch brings it.
+
+**Consequences.** Both result sums know the rule separately. `results-mixes` has it as a setting, so random schools
+meet it with every other one.
+
+## ADR-137 - When staff are due comes from the timetable
+
+**Status:** accepted 2027-01-02. Adds to ADR-090 and ADR-104. (135 and 136 are on `main`.)
+
+**Context.** Phone check-in knew one start time for teachers and one for office staff, the same every day. Many
+schools run a morning and a day shift, or come early on one or two days, and a teacher may do mornings on some days
+and days on others. The published timetable already says all of that.
+
+**Decision.** The first of these that has a time decides:
+
+1. **The person's own time**, for the weekdays that have one. Set for one or many people at once, from today on.
+2. **The published timetable**, for teachers, while "Take teachers' times from the timetable" is on (it starts on).
+   Due = when the shift starts for the sections they teach that day, not their own first period. With sections in
+   both shifts, the earlier. No periods that day: the shift they are in on most days, if it runs that day.
+3. **Their group's time**, with weekdays that differ. Office staff always start here.
+
+- **One check-in a day**, also for someone who does both shifts.
+- **A one-day cover never changes it**: nobody is late for a period given to them that morning.
+- **What decided is kept on the check-in** (`starts_at`, `starts_from`), so a later timetable or setting never
+  changes why someone was late.
+- **Publishing says whose time changes** before it happens, when phone check-in is on.
+
+**Consequences.** Migration 0109. Late still never cuts pay (rule A6). Nothing records going home.

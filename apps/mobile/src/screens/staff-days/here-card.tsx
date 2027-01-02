@@ -31,6 +31,12 @@ const LOOK = {
 
 const nowInIndia = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(11, 16);
 
+function startLine({ startsAt, startsFrom }: NonNullable<MyDay["checkIn"]>, late: boolean): string {
+  const at = formatClock(startsAt);
+  if (startsFrom === "group") return (late ? t.late : t.starts)(at);
+  return (late ? t.lateFrom : t.startsFrom)(at, startsFrom);
+}
+
 /** What the card says. Pure, and tested: one question or one answer, never both (K2, K3, K10). */
 export function hereWords(day: MyDay, now: string): { look: keyof typeof LOOK; title: string; sub: string | null; button: string | null } {
   const { state, latest, checkIn } = day;
@@ -42,7 +48,7 @@ export function hereWords(day: MyDay, now: string): { look: keyof typeof LOOK; t
     case "on_duty":
       return { look: "good", title: t.duty, sub: at ?? t.byOffice, button: null };
     case "late":
-      return { look: "late", title: c.status.late, sub: [state.minutes ? t.lateBy(state.minutes) : null, at ?? t.byOffice].filter(Boolean).join(". "), button: null };
+      return { look: "late", title: c.status.late, sub: [[state.minutes ? t.lateBy(state.minutes) : null, at && latest?.due ? c.due(formatClock(latest.due.at)) : null].filter(Boolean).join(", "), at ?? t.byOffice].filter(Boolean).join(". "), button: null };
     case "worked_off":
       return { look: "good", title: t.worked, sub: at ?? t.byOffice, button: null };
     case "absent":
@@ -56,7 +62,7 @@ export function hereWords(day: MyDay, now: string): { look: keyof typeof LOOK; t
     default: {
       if (latest?.state === "refused") return { look: "bad", title: t.refused, sub: latest.refusal ? t.refusedWhy(latest.refusal) : null, button: t.again };
       const late = checkIn !== null && now > plusMinutes(checkIn.startsAt, checkIn.spareMinutes);
-      return { look: late ? "late" : "ask", title: t.notYet, sub: checkIn ? (late ? t.late : t.starts)(formatClock(checkIn.startsAt)) : null, button: checkIn ? t.button : null };
+      return { look: late ? "late" : "ask", title: t.notYet, sub: checkIn ? startLine(checkIn, late) : null, button: checkIn ? t.button : null };
     }
   }
 }

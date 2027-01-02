@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { NOTIFICATION_BODY_MAX, NOTIFICATION_TITLE_MAX, type NotificationTextKind } from "@repo/contracts";
 import { ChevronRightIcon, CopyIcon, InfoIcon, RotateCcwIcon } from "lucide-react";
 import { useRef, useState, type FocusEvent } from "react";
@@ -60,7 +61,7 @@ export function NotificationsPage() {
   const [copying, setCopying] = useState(false);
 
   if (!allowed) return <NoAccess />;
-  const branch = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const branch = branchTitle(schools, schoolId);
 
   if (!q.data) {
     return (

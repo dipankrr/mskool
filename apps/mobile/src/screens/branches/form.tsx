@@ -1,3 +1,4 @@
+import { branchNamed } from "@repo/contracts/branch-name";
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
@@ -205,6 +206,8 @@ function BranchFormBody({
   const [saved, setSaved] = useState(false);
   const [closing, setClosing] = useState(false);
 
+  const { branches } = useActiveContext();
+  const twin = branchNamed(branches, form.name, branch?.id);
   const errors = useMemo(() => validateBranchForm(form), [form]);
   const hasErrors = branchFormHasErrors(errors);
   const dirty = isBranchFormDirty(form, initial);
@@ -343,7 +346,7 @@ function BranchFormBody({
           value={form.name}
           onChangeText={(name) => set("name", name)}
           onBlur={() => touch("name")}
-          help={copy.branches.fields.nameHelp}
+          help={twin ? copy.branches.sameName(twin.name) : copy.branches.fields.nameHelp}
           error={fieldError("name")}
           autoCapitalize="words"
           editable={canUpdate}

@@ -45,6 +45,8 @@ describe("setup status lines in Bangla", () => {
   it("covers every line the server writes", () => {
     const facts = serverFacts();
     expect(facts.length).toBeGreaterThan(80);
+    // Said through a table or after "Looks right", so the reader above can't see them.
+    facts.push("Each section's own teachers", "Whoever the timetable says", "Any teacher, any section", "The teachers you picked for each section", "You looked these over", "Teachers from the timetable, office staff by 8:30 am", "Teachers by 9:00 am, office staff by 8:30 am");
     expect(facts.filter((f) => !/[\u0980-\u09FF]/.test(factBn(f)))).toEqual([]);
   });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { isUnbilledQuestion } from "@repo/contracts/fee-questions";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import type { AppRouter } from "@repo/trpc";
@@ -55,7 +56,7 @@ export function SessionsPage() {
   const rows = useMemo(() => [...(list.data ?? [])].sort((a, b) => b.startDate.localeCompare(a.startDate)), [list.data]);
   if (!has("academic_year:read")) return <NoAccess />;
 
-  const branch = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const branch = branchTitle(schools, schoolId);
   const running = rows.find((r) => r.isCurrent) ?? null;
   const now = today();
   const canEdit = has("academic_year:update");

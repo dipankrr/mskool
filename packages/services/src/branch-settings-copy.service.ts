@@ -59,8 +59,11 @@ export const branchSettingsCopyService = {
           // Every branch has its one "earned" type already, whatever it is called.
         } else if (kind !== "earned") await tx.insert(staffLeaveTypes).values({ ...b, name, kind, ...rules, position: (position += 1) });
       }
-      const { countDaysOffInLeave, dayOffChoice, teachingStartsAt, officeStartsAt, spareMinutes } = other;
-      await tx.update(staffAttendanceSettings).set({ countDaysOffInLeave, dayOffChoice, teachingStartsAt, officeStartsAt, spareMinutes }).where(inBranch(staffAttendanceSettings, b));
+      const { countDaysOffInLeave, dayOffChoice, teachingStartsAt, officeStartsAt, teachingDayStarts, officeDayStarts, teachersFromTimetable, spareMinutes } = other;
+      await tx
+        .update(staffAttendanceSettings)
+        .set({ countDaysOffInLeave, dayOffChoice, teachingStartsAt, officeStartsAt, teachingDayStarts, officeDayStarts, teachersFromTimetable, spareMinutes })
+        .where(inBranch(staffAttendanceSettings, b));
       return OK;
     });
   },

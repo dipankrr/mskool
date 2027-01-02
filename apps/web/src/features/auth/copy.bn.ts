@@ -6,6 +6,7 @@ import type { AuthCopyEn } from "./copy";
 export const authCopyBn: Translation<AuthCopyEn> = {
   phoneTenDigits: "ফোন নম্বর 10 সংখ্যার হয়।",
   phoneNumber: "ফোন নম্বর",
+  digitsLeft: (n) => `আরও ${n} সংখ্যা`,
 
   heroTitle: "পুরো স্কুল, এক ডেস্কে।",
   heroLead: "স্টুডেন্ট, হাজিরা, ফি, পরীক্ষা আর স্টাফ, স্কুল অফিসের সব কাজ এক জায়গায়।",
@@ -23,7 +24,8 @@ export const authCopyBn: Translation<AuthCopyEn> = {
   staffTitle: "লগইন",
   staffLead: "স্কুলে আপনার যে ফোন নম্বর দেওয়া আছে, সেটা দিন।",
   continue: "এগিয়ে যান",
-  newHere: "নতুন? স্কুল অফিস আপনাকে 6 সংখ্যার একটা জয়েনিং কোড দেবে। পরের ধাপে সেটা চাওয়া হবে।",
+  newHereTitle: "নতুন?",
+  newHere: "স্কুল অফিস আপনাকে 6 সংখ্যার একটা জয়েনিং কোড দেবে। পরের ধাপে সেটা চাওয়া হবে।",
 
   welcomeBack: "আবার স্বাগত",
   change: "বদলান",
@@ -64,7 +66,8 @@ export const authCopyBn: Translation<AuthCopyEn> = {
   familyTitle: "পরিবারের লগইন",
   backToStaff: "স্টাফ লগইন",
   familyLead: "বাচ্চার স্কুলে যে ফোন নম্বর দিয়েছেন সেটা দিন।",
-  familyNewHere: "প্রথমবার? বাচ্চার স্কুল আপনাকে 6 সংখ্যার একটা কোড পাঠাবে, সাধারণত হোয়াটসঅ্যাপে। পরের ধাপে সেটা চাওয়া হবে।",
+  familyNewHereTitle: "প্রথমবার?",
+  familyNewHere: "বাচ্চার স্কুল আপনাকে 6 সংখ্যার একটা কোড পাঠাবে, সাধারণত হোয়াটসঅ্যাপে। পরের ধাপে সেটা চাওয়া হবে।",
   familyForgotBody: "বাচ্চার স্কুল থেকে নতুন কোড নিন। সেটা দিয়ে নতুন পাসওয়ার্ড সেট করবেন।",
   familyHaveCode: "স্কুল থেকে কোড পেয়েছি",
   familyCodeLead: "বাচ্চার স্কুল যে 6 সংখ্যার কোড পাঠিয়েছে।",

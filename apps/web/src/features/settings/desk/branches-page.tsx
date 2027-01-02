@@ -1,5 +1,6 @@
 "use client";
 
+import { branchNamed, registeredNameFor } from "@repo/contracts/branch-name";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -11,6 +12,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
 import { Card, DeskDialog, Field, NoAccess, PageHead, RowMenu, Skeleton, Tag, btn, inputClass } from "@/features/academics/desk/ui";
 import { SchoolLogo } from "@/components/school-logo";
+import { LogoPicker } from "@/features/settings/hub/logo-dialog";
 import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
@@ -150,8 +152,8 @@ export function BranchesPage() {
         </div>
       )}
 
-      {dialog?.kind === "add" ? <BranchDialog row={null} onClose={() => setDialog(null)} onMade={has("academic_year:create") ? openSetup : undefined} /> : null}
-      {dialog?.kind === "edit" ? <BranchDialog row={dialog.row} contact={dialog.contact} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "add" ? <BranchDialog row={null} all={rows} onClose={() => setDialog(null)} onMade={has("academic_year:create") ? openSetup : undefined} /> : null}
+      {dialog?.kind === "edit" ? <BranchDialog row={dialog.row} all={rows} contact={dialog.contact} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "close" ? (
         <ConfirmDialog
           title={c.closeTitle(dialog.row.name)}
@@ -235,7 +237,7 @@ function validate(f: Form): Partial<Record<keyof Form, string>> {
   return e;
 }
 
-function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; contact?: boolean; onClose: () => void; onMade?: (id: string) => Promise<void> }) {
+function BranchDialog({ row, all, contact, onClose, onMade }: { row: Branch | null; /** Every branch of the trust, to notice a repeated name. */ all: readonly Branch[]; contact?: boolean; onClose: () => void; onMade?: (id: string) => Promise<void> }) {
   const { organizationId, schoolId } = useActiveContext();
   const utils = trpc.useUtils();
   const create = trpc.school.create.useMutation();
@@ -245,6 +247,7 @@ function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; c
   const [opening, setOpening] = useState(false);
   const errors = tried ? validate(f) : {};
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
+  const [sending, setSending] = useState(false);
   const busy = create.isPending || update.isPending;
 
   /** A new branch's registered name and code follow its name until they're typed over. */
@@ -252,7 +255,7 @@ function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; c
     setF((p) => ({
       ...p,
       name,
-      ...(!row && p.legalName === p.name ? { legalName: name } : {}),
+      ...(!row && p.legalName === registeredNameFor(all, p.name) ? { legalName: registeredNameFor(all, name) } : {}),
       ...(!row && p.code === codeFrom(p.name) ? { code: codeFrom(name) } : {}),
     }));
 
@@ -299,64 +302,79 @@ function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; c
   }
 
   const fl = c.fields;
+  const twin = branchNamed(all, f.name, row?.id);
+  const basicsPart = (
+    <Section title={c.sections.basics}>
+      <Field label={fl.name} hint={twin ? <span className="text-caution">{c.sameName(twin.name)}</span> : fl.nameHint} error={errors.name}>
+        <input autoFocus={!contact} className={inputClass} value={f.name} onChange={(e) => setName(e.target.value)} maxLength={255} />
+      </Field>
+      <Field label={fl.legalName} hint={fl.legalNameHint} error={errors.legalName}>
+        <input className={inputClass} value={f.legalName} onChange={(e) => set("legalName", e.target.value)} maxLength={255} />
+      </Field>
+      <div className="grid grid-cols-2 items-start gap-3">
+        <Field label={fl.code} hint={fl.codeHint} error={errors.code}>
+          <input className={inputClass} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} maxLength={50} />
+        </Field>
+        <Field label={fl.board}>
+          <select className={inputClass} value={f.board} onChange={(e) => set("board", e.target.value as Board)}>
+            {Object.entries(c.boards).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={fl.principal}>
+          <input className={inputClass} value={f.principalName} onChange={(e) => set("principalName", e.target.value)} maxLength={255} />
+        </Field>
+        <Field label={fl.established}>
+          <input type="date" className={inputClass} value={f.establishedOn} onChange={(e) => set("establishedOn", e.target.value)} />
+        </Field>
+      </div>
+    </Section>
+  );
+  const contactPart = (
+    <Section title={c.sections.contact}>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={fl.phone} error={errors.phone}>
+          <input autoFocus={contact} className={inputClass} inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} maxLength={20} />
+        </Field>
+        <Field label={fl.email} error={errors.email}>
+          <input type="email" className={inputClass} value={f.email} onChange={(e) => set("email", e.target.value)} maxLength={255} />
+        </Field>
+      </div>
+      <Field label={fl.address1}>
+        <input className={inputClass} value={f.addressLine1} onChange={(e) => set("addressLine1", e.target.value)} maxLength={255} />
+      </Field>
+      <input className={inputClass} aria-label={fl.address2} placeholder={fl.address2} value={f.addressLine2} onChange={(e) => set("addressLine2", e.target.value)} maxLength={255} />
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <Field label={fl.city}>
+          <input className={inputClass} value={f.city} onChange={(e) => set("city", e.target.value)} maxLength={100} />
+        </Field>
+        <Field label={fl.state}>
+          <input className={inputClass} value={f.state} onChange={(e) => set("state", e.target.value)} maxLength={100} />
+        </Field>
+        <Field label={fl.pincode} error={errors.pincode}>
+          <input className={inputClass} inputMode="numeric" value={f.pincode} onChange={(e) => set("pincode", e.target.value)} maxLength={6} />
+        </Field>
+      </div>
+    </Section>
+  );
   return (
-    <DeskDialog title={row ? c.editTitle(row.name) : c.addTitle} confirm={row || !onMade ? settingsCopy.save : c.addAndSetUp} pending={busy || opening} wide onClose={onClose} onSubmit={() => void save()}>
+    <DeskDialog title={row ? c.editTitle(row.name) : c.addTitle} confirm={row || !onMade ? settingsCopy.save : c.addAndSetUp} pending={busy || opening || sending} wide onClose={onClose} onSubmit={() => void save()}>
       <div className="-mx-1 grid max-h-[64vh] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-1 pb-1">
-        <Section title={c.sections.basics}>
-          <Field label={fl.name} hint={fl.nameHint} error={errors.name}>
-            <input autoFocus={!contact} className={inputClass} value={f.name} onChange={(e) => setName(e.target.value)} maxLength={255} />
-          </Field>
-          <Field label={fl.legalName} hint={fl.legalNameHint} error={errors.legalName}>
-            <input className={inputClass} value={f.legalName} onChange={(e) => set("legalName", e.target.value)} maxLength={255} />
-          </Field>
-          <div className="grid grid-cols-2 items-start gap-3">
-            <Field label={fl.code} hint={fl.codeHint} error={errors.code}>
-              <input className={inputClass} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} maxLength={50} />
-            </Field>
-            <Field label={fl.board}>
-              <select className={inputClass} value={f.board} onChange={(e) => set("board", e.target.value as Board)}>
-                {Object.entries(c.boards).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={fl.principal}>
-              <input className={inputClass} value={f.principalName} onChange={(e) => set("principalName", e.target.value)} maxLength={255} />
-            </Field>
-            <Field label={fl.established}>
-              <input type="date" className={inputClass} value={f.establishedOn} onChange={(e) => set("establishedOn", e.target.value)} />
-            </Field>
-          </div>
-        </Section>
-        <Section title={c.sections.contact}>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={fl.phone} error={errors.phone}>
-              <input autoFocus={contact} className={inputClass} inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} maxLength={20} />
-            </Field>
-            <Field label={fl.email} error={errors.email}>
-              <input type="email" className={inputClass} value={f.email} onChange={(e) => set("email", e.target.value)} maxLength={255} />
-            </Field>
-          </div>
-          <Field label={fl.address1}>
-            <input className={inputClass} value={f.addressLine1} onChange={(e) => set("addressLine1", e.target.value)} maxLength={255} />
-          </Field>
-          <input className={inputClass} aria-label={fl.address2} placeholder={fl.address2} value={f.addressLine2} onChange={(e) => set("addressLine2", e.target.value)} maxLength={255} />
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <Field label={fl.city}>
-              <input className={inputClass} value={f.city} onChange={(e) => set("city", e.target.value)} maxLength={100} />
-            </Field>
-            <Field label={fl.state}>
-              <input className={inputClass} value={f.state} onChange={(e) => set("state", e.target.value)} maxLength={100} />
-            </Field>
-            <Field label={fl.pincode} error={errors.pincode}>
-              <input className={inputClass} inputMode="numeric" value={f.pincode} onChange={(e) => set("pincode", e.target.value)} maxLength={6} />
-            </Field>
-          </div>
-        </Section>
+        {/* A new branch has nowhere to keep one yet: its setup page asks for it. */}
+        {row ? (
+          <Section title={c.sections.logo}>
+            <LogoPicker schoolId={row.id} busy={sending} setBusy={setSending} small />
+            <p className="text-[12.5px] text-muted-foreground">{c.logoHint}</p>
+          </Section>
+        ) : null}
+        {/* Setup asks for the phone and address, so there they come first. */}
+        {contact ? contactPart : basicsPart}
+        {contact ? basicsPart : contactPart}
         <Section title={c.sections.records}>
           <div className="grid grid-cols-2 gap-3">
             <Field label={fl.udise} hint={fl.udiseHint} error={errors.udiseCode}>

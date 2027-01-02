@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 import { useCallback, useState } from "react";
@@ -52,6 +53,8 @@ export function usePayrollScope() {
     /** Nobody changes their own pay except the org admin, so anyone else's own row has no actions. */
     isLocked: (person: { isMe: boolean } | undefined) => Boolean(person?.isMe) && !isOrgAdmin,
     branch: schools.find((s) => s.id === schoolId)?.name ?? "",
+    /** On screen: says which one when two branches share a name. `branch` is for paper. */
+    branchLabel: branchTitle(schools, schoolId),
     enabled: Boolean(schoolId) && has("payroll:read"),
     can: { read: has("payroll:read"), manage: has("payroll:manage"), pay: has("payroll:pay") },
   };

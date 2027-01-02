@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { ArrowLeftIcon, CameraIcon, KeyRoundIcon, PencilIcon, PlusIcon, StarIcon } from "lucide-react";
 import Link from "@/components/link";
 import { useRouter } from "next/navigation";
@@ -81,7 +82,7 @@ export function StaffProfilePage({ staffId }: { staffId: string }) {
   const p = person.data;
   const name = fullName(p);
   const left = hasLeft(p);
-  const branch = schools.find((s) => s.id === p.schoolId)?.name ?? "";
+  const branch = branchTitle(schools, p.schoolId);
   const canEdit = has("staff:update");
   const canDelete = has("staff:delete");
   // An admin's sign-in and roles are changed by an Org admin only; the server

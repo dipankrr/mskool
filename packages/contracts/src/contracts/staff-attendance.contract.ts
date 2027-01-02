@@ -1,4 +1,4 @@
-import { checkInStateEnum, checkInWayEnum, dayOffChoiceEnum, leaveHalfEnum, leaveTypeKindEnum, staffGroupEnum } from "@repo/db/schema";
+import { checkInStateEnum, checkInWayEnum, dayOffChoiceEnum, leaveHalfEnum, leaveTypeKindEnum, staffGroupEnum, staffStartFromEnum } from "@repo/db/schema";
 import { z } from "zod";
 import { isoDate } from "./fields";
 
@@ -68,6 +68,10 @@ export const leaveBalanceSchema = z.object({
 
 // ── Checking in on a phone (K1 to K20) ──────────────────────────────────────
 
+/** When someone is due, and what says so: their own time, the timetable, or their group's (ADR-137). */
+export const staffDueSchema = z.object({ at: z.string(), from: z.enum(staffStartFromEnum.enumValues) });
+export type StaffDue = z.infer<typeof staffDueSchema>;
+
 export const checkInWaySchema = z.enum(checkInWayEnum.enumValues);
 export const checkInReasonSchema = z.enum(["far", "new_phone", "shared_phone", "fake_location", "sent_later", "day_off", "on_leave"]);
 export const staffCheckInSchema = z.object({
@@ -83,18 +87,27 @@ export const staffCheckInSchema = z.object({
   reasons: z.array(checkInReasonSchema),
   note: z.string().nullable(),
   lateMinutes: z.number().int().nullable(),
+  /** When they were due that day. Null on a day off, and on check-ins from before this was kept. */
+  due: staffDueSchema.nullable(),
   refusal: z.string().nullable(),
 });
 export type StaffCheckIn = z.infer<typeof staffCheckInSchema>;
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00.");
 const groupClocksSchema = z.object({ teaching: clock, office: clock });
+/** Start times by weekday, 0 = Sunday. Null = nothing of its own that day. */
+const dayStartsSchema = z.array(clock.nullable()).length(7);
+const groupDayStartsSchema = z.object({ teaching: dayStartsSchema, office: dayStartsSchema });
 const placeSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
 export const checkInSettingsSchema = z.object({
   way: checkInWaySchema,
   place: placeSchema.nullable(),
   radius: z.number().int(),
   startsAt: groupClocksSchema,
+  /** Weekdays that start at another time than `startsAt`. */
+  dayStarts: groupDayStartsSchema,
+  /** Teachers are due when the shift they teach in starts. Their group's time is for whoever the timetable can't place. */
+  teachersFromTimetable: z.boolean(),
   spareMinutes: z.number().int(),
 });
 export type CheckInSettings = z.infer<typeof checkInSettingsSchema>;
@@ -286,9 +299,20 @@ export const staffAttendanceSettingsPageSchema = z.object({
   countDaysOffInLeave: z.boolean(),
   dayOffChoice: dayOffChoiceSchema,
   weeks: groupWeeksSchema,
-  people: z.array(attendancePersonSchema.extend({ week: week.nullable(), groupChosen: z.boolean() })),
+  people: z.array(
+    attendancePersonSchema.extend({
+      week: week.nullable(),
+      groupChosen: z.boolean(),
+      /** Their own start times, for the days that have one. */
+      starts: dayStartsSchema.nullable(),
+      /** When they are due over the next seven days, 0 = Sunday. Null = their day off. */
+      due: z.array(staffDueSchema.nullable()).length(7),
+    }),
+  ),
   types: z.array(staffLeaveTypeSchema),
   checkIn: checkInSettingsSchema,
+  /** A published timetable is running now or in the next seven days. */
+  hasTimetable: z.boolean(),
 });
 export type StaffAttendanceSettingsPage = z.infer<typeof staffAttendanceSettingsPageSchema>;
 
@@ -300,7 +324,7 @@ export const myStaffDaySchema = z.object({
   off: z.object({ off: z.boolean(), name: z.string().nullable() }),
   leaveName: z.string().nullable(),
   /** Null when the school marks everyone itself. */
-  checkIn: z.object({ way: checkInWaySchema, startsAt: z.string(), spareMinutes: z.number().int() }).nullable(),
+  checkIn: z.object({ way: checkInWaySchema, startsAt: z.string(), startsFrom: z.enum(staffStartFromEnum.enumValues), spareMinutes: z.number().int() }).nullable(),
   latest: staffCheckInSchema.nullable(),
 });
 export type MyStaffDay = z.infer<typeof myStaffDaySchema>;
@@ -311,7 +335,7 @@ export const myStaffMonthSchema = z.object({
   today: z.string(),
   startsOn: z.string(),
   joinedOn: z.string().nullable(),
-  days: z.array(z.object({ date: z.string(), state: staffDayStateSchema, off: z.boolean(), name: z.string().nullable(), checkedInAt: z.string().nullable() })),
+  days: z.array(z.object({ date: z.string(), state: staffDayStateSchema, off: z.boolean(), name: z.string().nullable(), checkedInAt: z.string().nullable(), due: staffDueSchema.nullable() })),
   totals: z.object({ worked: z.number(), leave: z.number(), unpaid: z.number(), late: z.number(), unmarked: z.number() }),
   types: z.array(staffLeaveTypeSchema),
   balances: z.array(leaveBalanceSchema),
@@ -384,6 +408,9 @@ export const setStaffProfileInput = z.object({
   weekdays: week.nullable().optional(),
 });
 
+/** The same start times for many people at once. Null = back to what the school uses. */
+export const setStaffStartsInput = z.object({ staffIds: z.array(z.uuid()).min(1).max(1000), starts: dayStartsSchema.nullable() });
+
 export const saveLeaveTypeInput = z.object({
   id: z.uuid().optional(),
   name: z.string().trim().min(2, "Type a name.").max(40),
@@ -411,6 +438,8 @@ export const updateCheckInInput = z.object({
   place: placeSchema.optional(),
   radius: z.number().int().min(50).max(1000).optional(),
   startsAt: groupClocksSchema.optional(),
+  dayStarts: groupDayStartsSchema.optional(),
+  teachersFromTimetable: z.boolean().optional(),
   spareMinutes: z.number().int().min(0).max(120).optional(),
 });
 export type UpdateCheckInInput = z.infer<typeof updateCheckInInput>;

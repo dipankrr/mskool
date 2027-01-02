@@ -1,6 +1,6 @@
 {
   "id": "95c33127-409c-4fd7-bc40-32c773b5d8a3",
-  "prevId": "394ac71c-e037-493a-9a95-6b92fec18f8b",
+  "prevId": "15d2099c-5a29-4f4a-974a-8ad0b33ec1ab",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16987,6 +16987,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "no_pass_fail": {
+          "name": "no_pass_fail",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "grading_scale_id": {
           "name": "grading_scale_id",

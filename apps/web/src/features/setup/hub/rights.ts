@@ -10,6 +10,7 @@ export type SetupStatus = Omit<Status, "steps"> & { steps: SetupStepRow[] };
 
 /** Fees are the one area a principal runs the school without: the rest of setup comes with the right to open it. */
 const NEEDS: Record<string, readonly Permission[]> = {
+  "school.logo": ["school:update"],
   "before.oldDues": ["student_fee_assignment:create"],
   "before.feesTaken": ["fee_structure:update", "fee_structure:create"],
   "before.oldPayments": ["student_fee_assignment:create"],
@@ -19,6 +20,8 @@ const NEEDS: Record<string, readonly Permission[]> = {
   "fees.services": ["fee_structure:update", "fee_structure:create"],
   "fees.receipt": ["fee_structure:update", "fee_structure:create"],
   "fees.billing": ["student_fee_assignment:create"],
+  "people.timetable": ["timetable:update"],
+  "golive.whoMarks": ["attendance:update"],
 };
 /** Whole groups with a right of their own. Salaries are the org admin's until they give it to someone. */
 const MODULE_NEEDS: Record<string, readonly Permission[]> = {

@@ -263,6 +263,7 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.staffAttendance, icon: CalendarCheckIcon, href: "/staff/attendance", permission: "staff_attendance:read", match: ["/staff/attendance/"], badge: "staffUnmarked" },
           { label: t.pages.staffLeave, icon: UserRoundXIcon, href: "/staff/leave", permission: "staff_attendance:read", match: ["/staff/leave/"] },
           { label: t.pages.staffCalendar, icon: CalendarDaysIcon, href: "/staff/calendar", permission: "staff_attendance:read" },
+          { label: t.pages.staffTimes, icon: ClockIcon, setup: true, href: "/staff/attendance/times", permission: "staff_attendance:read" },
           { label: t.pages.roles, icon: ShieldIcon, setup: true, href: "/roles", permission: "role_permission:read", match: ["/roles/"] },
         ],
         actions: [{ label: t.actions.addStaff, href: "/staff?create=1", permission: "staff:create" }],

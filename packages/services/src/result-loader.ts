@@ -275,7 +275,9 @@ export async function loadClassResults(
   };
   const rulesById = new Map(rules.map((r) => [r.id, ruleOf(r)]));
   const defaultRuleId = classDefault?.passRuleId ?? schoolDefault?.passRuleId ?? null;
-  const classRule = (defaultRuleId && rulesById.get(defaultRuleId)) || legacyRule;
+  // A class with its own rule passes and fails even where the school as a whole doesn't.
+  const noPassFail = classDefault?.noPassFail || (!classDefault?.passRuleId && !!schoolDefault?.noPassFail);
+  const classRule = noPassFail ? null : (defaultRuleId && rulesById.get(defaultRuleId)) || legacyRule;
 
   // ---- Exams, papers and their order.
   const schedulesByExam = new Map<string, (typeof schedules)[number]["schedule"][]>();
@@ -326,7 +328,9 @@ export async function loadClassResults(
       const others = typed.map((m) => m.subjectId).filter((s) => !named.has(s));
       shape.lines = shape.lines.map((l) => (l.subjects ? l : { ...l, subjects: others }));
     }
-    const passRule = setup?.noPassFail ? null : (setup?.passRuleId && rulesById.get(setup.passRuleId)) || classRule;
+    // The nearer choice wins: the class's "no pass or fail" over a rule set on the result for every class.
+    const setupRuleId = setup?.classId === null && classDefault?.noPassFail ? null : setup?.passRuleId;
+    const passRule = setup?.noPassFail ? null : (setupRuleId && rulesById.get(setupRuleId)) || classRule;
     const whenFailed: WhenFailed =
       setup?.whenFailed === "compartment"
         ? { kind: "compartment", maxSubjects: setup.compartmentMaxSubjects ?? 1 }

@@ -6,6 +6,7 @@ import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
+import { formatClock } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
@@ -142,7 +143,7 @@ function DaySheet({ person, date, today, types, choice, onClose }: { person: Per
         )
       ) : (
         <>
-          {data.checkIn ? <Hint>{t.checkedIn(timeOf(data.checkIn.at), metres(data.checkIn.distance))}</Hint> : null}
+          {data.checkIn ? <Hint>{t.checkedIn(timeOf(data.checkIn.at), metres(data.checkIn.distance), data.state.kind === "late" && data.checkIn.due ? formatClock(data.checkIn.due.at) : null)}</Hint> : null}
           {date > today ? <Hint>{t.future}</Hint> : null}
           {data.closed ? <Hint>{c.closed.cell}</Hint> : null}
           {can.mark && date <= today && !data.closed ? (

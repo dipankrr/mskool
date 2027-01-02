@@ -6,6 +6,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -67,6 +68,11 @@ export const checkInWayEnum = pgEnum("staff_check_in_way", ["off", "auto", "offi
  */
 export const checkInStateEnum = pgEnum("staff_check_in_state", ["counted", "waiting", "approved", "refused", "noted"]);
 
+/** What said when someone was due (ADR-137): their own time, the timetable, or their group's time. */
+export const staffStartFromEnum = pgEnum("staff_start_from", ["own", "timetable", "group"]);
+/** Start times by weekday, "HH:MM", 0 = Sunday. Null in a day = the usual time. */
+type DayStarts = (string | null)[];
+
 /** One row per branch once staff attendance is started. No row means not started. */
 export const staffAttendanceSettings = pgTable(
   "staff_attendance_settings",
@@ -89,6 +95,11 @@ export const staffAttendanceSettings = pgTable(
     placeRadius: integer().notNull().default(150),
     teachingStartsAt: time().notNull().default("09:00"),
     officeStartsAt: time().notNull().default("09:00"),
+    /** Weekdays that start at another time. Null = every day the same. */
+    teachingDayStarts: jsonb().$type<DayStarts>(),
+    officeDayStarts: jsonb().$type<DayStarts>(),
+    /** Teachers are due when the shift they teach in starts, from the running timetable. */
+    teachersFromTimetable: boolean().notNull().default(true),
     /** Minutes after the start that still count as on time. */
     spareMinutes: integer().notNull().default(10),
     ...stamps,
@@ -125,7 +136,8 @@ export const staffGroupWeeks = pgTable(
 
 /**
  * How one person differs, from a date on: the group they are in (null = from
- * "Teaches classes") and their own working week (null = their group's).
+ * "Teaches classes"), their own working week (null = their group's) and their
+ * own start times.
  */
 export const staffWorkProfiles = pgTable(
   "staff_work_profiles",
@@ -137,6 +149,8 @@ export const staffWorkProfiles = pgTable(
     effectiveFrom: date().notNull(),
     group: staffGroupEnum(),
     weekdays: boolean().array(),
+    /** When they are due, for the days that differ from everyone else's. */
+    starts: jsonb().$type<DayStarts>(),
     setBy: text().references(() => user.id),
     ...stamps,
   },
@@ -333,6 +347,9 @@ export const staffCheckIns = pgTable(
       .default(sql`'{}'::text[]`),
     note: varchar({ length: 255 }),
     lateMinutes: integer(),
+    /** When they were due, and what said so, as it stood at the tap. */
+    startsAt: time(),
+    startsFrom: staffStartFromEnum(),
     state: checkInStateEnum().notNull(),
     decidedBy: text().references(() => user.id),
     decidedAt: timestamp({ withTimezone: true }),

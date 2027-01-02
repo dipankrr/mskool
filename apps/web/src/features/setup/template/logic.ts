@@ -15,6 +15,7 @@ import {
   type ApplyTemplateOutput,
   type Band,
   type DraftSubjectType,
+  type FinalBy,
   type TemplateAnswers,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
@@ -255,7 +256,7 @@ export function addTerm(draft: TemplateDraft): TemplateDraft {
     terms: [
       ...draft.terms.slice(0, -1),
       { ...last, endDate: iso(mid) },
-      { name: `Term ${n}`, startDate: iso(mid + DAY), endDate: last.endDate, weightage: 0 },
+      { name: `Term ${n}`, startDate: iso(mid + DAY), endDate: last.endDate, weightage: 1 },
     ],
   });
 }
@@ -273,10 +274,51 @@ export function removeTerm(draft: TemplateDraft, index: number): TemplateDraft {
   return evenWeights({ ...draft, terms });
 }
 
+/** Shared out evenly among the terms that count: one left out stays out. */
 function evenWeights(draft: TemplateDraft): TemplateDraft {
-  const n = draft.terms.length;
-  const each = Math.floor(100 / n);
-  return { ...draft, terms: draft.terms.map((term, i) => ({ ...term, weightage: i === n - 1 ? 100 - each * (n - 1) : each })) };
+  const counts = draft.terms.some((term) => term.weightage > 0) ? (term: Term) => term.weightage > 0 : () => true;
+  return { ...draft, terms: shareOut(draft.terms.map((term) => ({ ...term, weightage: counts(term) ? 1 : 0 })), 100) };
+}
+
+/** The weights scaled to add up to `total`, in whole numbers; a 0 stays 0 and the last counted term takes the rounding. */
+function shareOut(terms: Term[], total: number): Term[] {
+  const sum = terms.reduce((n, term) => n + term.weightage, 0);
+  const last = terms.map((term) => term.weightage > 0).lastIndexOf(true);
+  let left = total;
+  return terms.map((term, i) => {
+    if (term.weightage === 0) return term;
+    const weightage = i === last ? left : Math.floor((term.weightage * total) / sum);
+    left -= weightage;
+    return { ...term, weightage };
+  });
+}
+
+export const finalBy = (draft: TemplateDraft): FinalBy => draft.finalBy ?? "weighted";
+
+/** Weights that don't make 100 are shared out again when they start to matter. */
+export function setFinalBy(draft: TemplateDraft, by: FinalBy): TemplateDraft {
+  const next = { ...draft, finalBy: by };
+  return by === "weighted" && termProblems(next).weightOff ? evenWeights(next) : next;
+}
+
+/** The term that is the result when only the last one counts. */
+export const lastTerm = (draft: TemplateDraft): Term | undefined => [...draft.terms].sort((a, b) => a.startDate.localeCompare(b.startDate)).at(-1);
+
+/** Terms over before the school's first day: their marks are on paper, so they may be left out of the final result. */
+export const finishedTerms = (draft: TemplateDraft, firstDay: string | null): boolean[] => draft.terms.map((term) => firstDay !== null && term.endDate !== "" && term.endDate < firstDay);
+
+/** Out of the final result: 0%, and the other terms share its part as they stood. Never the only one that counts. */
+export function leaveOutTerm(draft: TemplateDraft, index: number): TemplateDraft {
+  const terms = draft.terms.map((term, i) => (i === index ? { ...term, weightage: 0 } : term));
+  return terms.some((term) => term.weightage > 0) ? { ...draft, terms: shareOut(terms, 100) } : draft;
+}
+
+/** Back in with an even share; the others keep their proportions. */
+export function countTerm(draft: TemplateDraft, index: number): TemplateDraft {
+  const others = draft.terms.filter((term, i) => i !== index && term.weightage > 0).length;
+  const share = Math.floor(100 / (others + 1));
+  const rest = shareOut(draft.terms.map((term, i) => (i === index ? { ...term, weightage: 0 } : term)), 100 - share);
+  return { ...draft, terms: rest.map((term, i) => (i === index ? { ...term, weightage: share } : term)) };
 }
 
 // ------------------------------------------------------------------- grading
@@ -325,6 +367,29 @@ export function toggleMustPass(draft: TemplateDraft, subject: string): TemplateD
   const { mustPass } = draft.passRule;
   return updatePassRule(draft, { mustPass: mustPass.includes(subject) ? mustPass.filter((s) => s !== subject) : [...mustPass, subject] });
 }
+
+/**
+ * The must-pass subjects that change anything. With "every subject" the ones that
+ * count are must-pass already; a grade-only one (SUPW) isn't among them, so it stays.
+ */
+export function mustPassInUse(draft: TemplateDraft): string[] {
+  const { mustPass, minSubjects } = draft.passRule;
+  if (minSubjects !== null) return mustPass;
+  const counts = new Set(draft.subjectTypes.filter((x) => x.counts).map((x) => x.name));
+  return mustPass.filter((s) => !counts.has(typeOfSubject(draft, s)));
+}
+
+/** null = every subject. Going back to that drops the ticks it makes pointless. */
+export function setMinSubjects(draft: TemplateDraft, minSubjects: number | null): TemplateDraft {
+  const next = updatePassRule(draft, { minSubjects });
+  return updatePassRule(next, { mustPass: mustPassInUse(next) });
+}
+
+/** A class where nobody passes or fails. */
+export const toggleNoPassFail = (draft: TemplateDraft, className: string): TemplateDraft => mapClass(draft, className, (c) => ({ ...c, noPassFail: !c.noPassFail }));
+
+/** Grace marks that can't be saved: none, or less in all than for one subject. */
+export const badGrace = ({ grace }: PassRule): boolean => grace !== null && !(grace.perSubject > 0 && grace.total >= grace.perSubject);
 
 /** Subjects that can decide a pass: the ones whose type counts toward the result. */
 export function countingSubjects(draft: TemplateDraft): string[] {
@@ -454,7 +519,7 @@ export type DraftTab = "grid" | "types" | "terms" | "calendar" | "grading" | "fe
 /** The first thing that stops Create, and the tab to fix it on. */
 export function draftProblem(
   draft: TemplateDraft,
-  skip: { terms: boolean; weights: boolean; grading: boolean; calendar: boolean; rule?: boolean },
+  skip: { terms: boolean; grading: boolean; calendar: boolean; rule?: boolean },
   session: SessionDates,
 ): { tab: DraftTab; text: string } | null {
   const D = t.draft;
@@ -475,7 +540,7 @@ export function draftProblem(
     const out = days.find((d) => d.from < session.startDate || d.to > session.endDate);
     if (out) return { tab: "calendar", text: D.calendar.outside(out.name) };
   }
-  if (!skip.terms && !skip.weights) {
+  if (!skip.terms) {
     const p = termProblems(draft);
     if (p.weightOff) return { tab: "grading", text: D.weightSum(p.sum) };
   }
@@ -484,8 +549,7 @@ export function draftProblem(
     if (g) return { tab: "grading", text: D.gradingIssue[g] };
     if (!draft.grading.name.trim()) return { tab: "grading", text: D.gradingIssue.name };
   }
-  const { grace } = draft.passRule;
-  if (!skip.rule && grace && !(grace.perSubject > 0 && grace.total >= grace.perSubject)) return { tab: "grading", text: D.badGrace };
+  if (!skip.rule && badGrace(draft.passRule)) return { tab: "grading", text: D.badGrace };
   const late = draft.fees.lateFee;
   if (draft.fees.on && late && !(late.value > 0)) return { tab: "fees", text: D.fees.badLate };
   return null;
@@ -497,7 +561,7 @@ export function draftProblem(
  * everything else.
  */
 export function forCreate(draft: TemplateDraft, have: { terms: boolean; calendar: boolean; scale: boolean; rule: boolean }, session: SessionDates): TemplateDraft {
-  const none = { terms: true, weights: true, grading: true, calendar: true, rule: true };
+  const none = { terms: true, grading: true, calendar: true, rule: true };
   const fees = { ...draft.fees, on: false };
   const bad = (check: Partial<typeof none>) => draftProblem({ ...draft, fees }, { ...none, ...check }, session) !== null;
   return {
@@ -505,7 +569,7 @@ export function forCreate(draft: TemplateDraft, have: { terms: boolean; calendar
     terms: have.terms && bad({ terms: false }) ? [] : draft.terms,
     calendar: have.calendar && bad({ calendar: false }) ? { week: [...DEFAULT_WEEK], weekChanges: [], days: [] } : draft.calendar,
     grading: have.scale && bad({ grading: false }) ? gradingPreset("five") : draft.grading,
-    passRule: have.rule && bad({ rule: false }) ? { ...PLAIN_PASS_RULE } : draft.passRule,
+    passRule: have.rule && bad({ rule: false }) ? { ...PLAIN_PASS_RULE } : { ...draft.passRule, mustPass: mustPassInUse(draft) },
   };
 }
 
@@ -515,7 +579,7 @@ export function termProblems(draft: TemplateDraft) {
   const byStart = [...draft.terms].sort((a, b) => a.startDate.localeCompare(b.startDate));
   return {
     sum,
-    weightOff: draft.terms.length > 0 && sum !== 100,
+    weightOff: finalBy(draft) === "weighted" && draft.terms.length > 0 && sum !== 100,
     badDates: draft.terms.some((term) => !term.startDate || !term.endDate || term.endDate < term.startDate),
     overlap: byStart.some((term, i) => i > 0 && term.startDate <= byStart[i - 1]!.endDate),
     emptyName: draft.terms.some((term) => !term.name.trim()),

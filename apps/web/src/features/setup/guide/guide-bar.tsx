@@ -11,7 +11,8 @@ import { useActiveContext } from "@/features/session/active-context";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { STEPS, setupCopy as t } from "../hub/copy";
+import { CONFIRMED_HERE, STEPS, setupCopy as t } from "../hub/copy";
+import { LooksRight } from "../hub/looks-right";
 import { useSetupStatus } from "../hub/use-setup-status";
 
 import { endGuide, startGuide, useGuideStep } from "./guide-state";
@@ -47,6 +48,11 @@ function Bar({ stepKey }: { stepKey: string }) {
   const client = useQueryClient();
   const utils = trpc.useUtils();
 
+  // Opened from low down the setup list, the page would keep that scroll and hide this bar.
+  useEffect(() => {
+    if (!window.location.hash) window.scrollTo(0, 0);
+  }, [stepKey]);
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = client.getMutationCache().subscribe((event) => {
@@ -80,6 +86,7 @@ function Bar({ stepKey }: { stepKey: string }) {
         {step ? <span className={cn("block truncate text-[12.5px]", done ? "text-primary-strong" : "text-muted-foreground")}>{step.fact}</span> : null}
       </span>
       <span className="ml-auto flex items-center gap-1.5">
+        {step && !done && !step.locked && CONFIRMED_HERE.has(stepKey) ? <LooksRight step={stepKey} /> : null}
         <Link href="/setup" className={done && next ? btn.ghostSm : btn.secSm} onClick={endGuide}>
           <ArrowLeftIcon aria-hidden />
           {t.guide.back}

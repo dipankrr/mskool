@@ -1,9 +1,11 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { ArrowRightIcon, CheckIcon, MessageSquareIcon } from "lucide-react";
 import Link from "@/components/link";
 import type { ReactNode } from "react";
 
+import { LanguageSwitch } from "@/components/shell/language-switch";
 import { Card, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
 import { copy } from "@/lib/copy";
@@ -20,12 +22,16 @@ import { setupFlowCopy as t } from "./copy";
  * question-sized segmented switch.
  */
 
-/** Covers the desk shell: one job and nothing else to click. `width` sets the brand row's max width. */
-export function SetupLayer({ width, children }: { width: string; children: ReactNode }) {
+/**
+ * Covers the desk shell: one job and nothing else to click. `width` sets the brand
+ * row's max width. `fit` keeps a wide screen to one window tall, so what's inside
+ * scrolls instead of the page; a phone still scrolls the page.
+ */
+export function SetupLayer({ width, fit, children }: { width: string; fit?: boolean; children: ReactNode }) {
   return (
     <div data-setup-layer className="fixed inset-0 z-40 overflow-y-auto bg-background">
-      <div className="flex min-h-full flex-col items-center px-4 pt-5 pb-8 sm:px-6 sm:pt-9 sm:pb-10">
-        <Brand className={width} />
+      <div className={cn("flex min-h-full flex-col items-center px-4 pt-5 pb-8 sm:px-6 sm:pt-9 sm:pb-10", fit && "sm:pt-5 lg:h-full lg:pt-4 lg:pb-4")}>
+        <Brand className={cn(width, fit && "sm:mb-4")} />
         {children}
       </div>
     </div>
@@ -43,7 +49,7 @@ function Brand({ className }: { className: string }) {
       <span className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[15px] font-semibold tracking-[.02em] text-white">
         {initials(school)}
       </span>
-      <b className="min-w-0 truncate font-semibold">{school}</b>
+      <b className="min-w-0 truncate font-semibold">{branchTitle(schools, schoolId)}</b>
       <span className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3.5">
         <a className={cn(btn.ghostSm, "max-sm:hidden")} href={t.messageUsHref}>
           <MessageSquareIcon aria-hidden />
@@ -53,6 +59,8 @@ function Brand({ className }: { className: string }) {
           {me.user.name}
           {role ? ` · ${role}` : ""}
         </span>
+        {/* This layer covers the top bar, which is where the switch normally is. */}
+        <LanguageSwitch />
         <Link href="/setup" className={btn.secSm} onClick={() => finishLater(schoolId)}>
           {t.leave}
         </Link>
@@ -62,7 +70,7 @@ function Brand({ className }: { className: string }) {
 }
 
 /** The three steps on the left. Steps before `current` show as done. */
-export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?: string; after: ReactNode }) {
+export function SetupSteps({ current, lead, note, after }: { current: 1 | 2 | 3; lead?: string; /** What to do on this step, under its name. */ note?: string; after: ReactNode }) {
   return (
     <aside className="lg:sticky lg:top-6">
       <h2 className="mb-1.5 font-heading max-lg:hidden text-[22px] leading-[1.2] font-semibold">{t.steps.title}</h2>
@@ -79,6 +87,7 @@ export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?
               className={cn(
                 "flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 font-medium text-muted-foreground",
                 on && "bg-card text-foreground shadow-card",
+                on && note && "lg:items-start lg:pb-3",
               )}
             >
               <span
@@ -93,7 +102,10 @@ export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?
               >
                 {done ? <CheckIcon className="size-[13px]" strokeWidth={2.4} aria-label={t.steps.done} /> : n}
               </span>
-              <span className={cn(!on && "max-sm:hidden")}>{label}</span>
+              <span className={cn(!on && "max-sm:hidden", on && note && "lg:pt-0.5")}>
+                <span className={cn(on && note && "lg:font-semibold")}>{label}</span>
+                {on && note ? <span className="mt-1 block text-[12.5px] leading-[1.45] font-normal text-muted-foreground max-lg:hidden">{note}</span> : null}
+              </span>
             </li>
           );
         })}

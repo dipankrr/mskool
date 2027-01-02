@@ -19,7 +19,7 @@ import { toast } from "sonner";
 import { useActiveContext } from "@/features/session/active-context";
 import { trpc } from "@/lib/trpc/client";
 
-import { monthShort, rupeesOf } from "../format";
+import { monthLongYear, monthShort, rupeesOf } from "../format";
 import type { Column } from "./columns";
 import { oldFeesCopy as t } from "./copy";
 
@@ -109,6 +109,13 @@ export function useSame<T>(value: T, key: string): T {
   }
   return kept.value;
 }
+
+/**
+ * The sheet's first month: what is unpaid from before it is the old due. A month, not
+ * the day they joined, because that whole month is on the sheet.
+ */
+export const firstMonthOf = (sheet: Pick<Sheet, "session" | "billFromStart">): string =>
+  monthLongYear(sheet.billFromStart ? sheet.session.startDate : (sheet.session.joinedOn ?? sheet.session.startDate));
 
 export type Work = {
   student: SheetStudent;

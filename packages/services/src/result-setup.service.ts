@@ -130,13 +130,14 @@ export class ResultSetupService {
   async listClassDefaults(scope: DataScope, academicYearId: string) {
     const schoolId = requireSchoolId(scope);
     return db
-      .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, gradingScaleId: classResultDefaults.gradingScaleId })
+      .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, noPassFail: classResultDefaults.noPassFail, gradingScaleId: classResultDefaults.gradingScaleId })
       .from(classResultDefaults)
       .where(and(eq(classResultDefaults.schoolId, schoolId), eq(classResultDefaults.academicYearId, academicYearId)));
   }
 
   async saveClassDefaults(scope: DataScope, userId: string, input: SaveClassResultDefaultsInput) {
     const schoolId = requireSchoolId(scope);
+    if (input.noPassFail && input.passRuleId) throw refuse("BAD_REQUEST", "Pick a pass rule or No pass/fail, not both.");
     return db.transaction(async (tx) => {
       if (input.forClassId) {
         const [k] = await tx.select({ id: classes.id }).from(classes).where(and(eq(classes.id, input.forClassId), eq(classes.schoolId, schoolId)));
@@ -152,7 +153,7 @@ export class ResultSetupService {
         input.forClassId ? eq(classResultDefaults.classId, input.forClassId) : isNull(classResultDefaults.classId),
       );
       const [existing] = await tx.select({ id: classResultDefaults.id }).from(classResultDefaults).where(key);
-      const values = { passRuleId: input.passRuleId, gradingScaleId: input.gradingScaleId };
+      const values = { passRuleId: input.passRuleId, noPassFail: input.noPassFail ?? false, gradingScaleId: input.gradingScaleId };
       if (existing) {
         const [row] = await tx.update(classResultDefaults).set(values).where(eq(classResultDefaults.id, existing.id)).returning();
         return row!;

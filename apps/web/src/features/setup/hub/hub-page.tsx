@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import {
   ArrowRightIcon,
@@ -44,11 +45,14 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { LogoDialog } from "@/features/settings/hub/logo-dialog";
+import { useCreateParam } from "@/lib/use-create-param";
 import { isFinishingLater, startGuide } from "../guide/guide-state";
 import { isUntouched } from "../guide/logic";
 import { SetupLoadError } from "../shared/ui";
 
-import { MODULES, STEPS, setupCopy as t, stepTitle } from "./copy";
+import { CONFIRMED_HERE, FOLLOWS, MODULES, STEPS, setupCopy as t, stepTitle } from "./copy";
+import { LooksRight } from "./looks-right";
 import { useSetupStatus, type SetupStatus, type SetupStepRow } from "./use-setup-status";
 
 const ICON: Record<SetupModuleKey, LucideIcon> = {
@@ -92,7 +96,7 @@ export function SetupHubPage() {
   const router = useRouter();
   const { activeSession, schools, schoolId, has, sessions, sessionsLoading, selectSession } = useActiveContext();
   const { data, isLoading, isError, error, refetch, allowed } = useSetupStatus();
-  const school = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const school = branchTitle(schools, schoolId);
 
   // A new branch opens on its first questions, however it was reached.
   const begin =
@@ -122,9 +126,14 @@ function Hub({ data, school, canWrite }: { data: SetupStatus; school: string; ca
   const defN = data.steps.filter((s) => s.state === "def").length;
   const mods = MODULES.map((m) => ({ ...m, steps: data.steps.filter((s) => s.module === m.key) })).filter((m) => m.steps.length > 0);
   const milestone = useMilestone(data);
+  const { has } = useActiveContext();
+  const [logo, setLogo] = useState(false);
+  // ?create=logo is the logo step's own link.
+  useCreateParam(has("school:update"), (what) => setLogo(what === "logo"));
 
   return (
     <div className="pb-12">
+      {logo ? <LogoDialog onClose={() => setLogo(false)} /> : null}
       <div className="mt-2.5 mb-5 flex flex-wrap items-end gap-4">
         <div className="min-w-0">
           <h1 className="font-heading text-[32px] leading-[1.1] font-semibold tracking-[-0.01em]">{t.title(school)}</h1>
@@ -300,7 +309,7 @@ function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen
 
   const act = mod.steps.filter((s) => s.state === "next" || (s.state === "todo" && !s.later));
   const later = mod.steps.filter((s) => s.later && !SETTLED.has(s.state));
-  const wait = mod.steps.filter((s) => s.state === "wait");
+  const wait = mod.steps.filter((s) => s.state === "wait" && !s.later);
   const settled = mod.steps.filter((s) => SETTLED.has(s.state));
   const n = (st: string) => settled.filter((s) => s.state === st).length;
   const settledBits = [
@@ -377,6 +386,9 @@ function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen
                 <span>
                   <b className="font-semibold text-ink-2">{lead}</b>, {rest}
                   <small className="mt-px block text-xs text-faint">{rows.map((r) => titleOf(r.key)).join(" · ")}</small>
+                  {rows.map((r) => (
+                    <Follows key={r.key} step={r.key} />
+                  ))}
                 </span>
               </div>
             );
@@ -407,6 +419,12 @@ function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen
       ) : null}
     </Card>
   );
+}
+
+/** What comes after this step, for the ones that stay hidden until it is done. */
+function Follows({ step }: { step: string }) {
+  const next = FOLLOWS[step];
+  return next ? <small className="mt-0.5 block text-xs text-muted-foreground">{t.then(next.map(titleOf).join(", "))}</small> : null;
 }
 
 function Mark({ state }: { state: SetupStepRow["state"] }) {
@@ -448,6 +466,7 @@ function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }
         </b>
         <div className={cn("text-[13px]", step.warn ? "text-caution" : "text-muted-foreground")}>{step.fact}</div>
         {isNext && c?.why ? <div className="mt-0.5 text-[12.5px] text-ink-2">{c.why}</div> : null}
+        <Follows step={step.key} />
       </div>
       <div className="col-start-2 flex items-center gap-1.5 sm:col-start-auto">
         {step.locked ? <span className="text-[12.5px] text-muted-foreground">{t.locked}</span> : null}
@@ -466,7 +485,7 @@ function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }
             {c.cta}
           </Link>
         ) : null}
-        {canWrite && !step.locked ? <SkipMenu step={step} /> : null}
+        {canWrite && !step.locked ? CONFIRMED_HERE.has(step.key) ? <LooksRight step={step.key} /> : <SkipMenu step={step} /> : null}
       </div>
     </div>
   );
@@ -487,7 +506,7 @@ function LaterRow({ step }: { step: SetupStepRow }) {
         </b>
         <div className="text-[12.5px] text-muted-foreground">{step.fact}</div>
       </div>
-      {c ? (
+      {c && !step.locked ? (
         <Link href={c.act(step)} onClick={() => startGuide(schoolId, step.key)} className={btn.ghostSm}>
           {c.cta}
         </Link>
@@ -534,10 +553,12 @@ function SettledRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean 
 
 const SKIPPABLE = new Set([
   "school.details",
+  "school.logo",
   "session.terms",
   "session.calendar",
   "people.classTeachers",
   "people.subjectTeachers",
+  "people.timetable",
   "before.oldDues",
   "before.feesTaken",
   "before.oldPayments",

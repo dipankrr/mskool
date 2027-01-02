@@ -1,3 +1,4 @@
+import { branchTitle } from "@repo/contracts/branch-name";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -86,16 +87,27 @@ export function useActiveContext() {
 }
 
 /**
- * The active branch's name, read from the settled `me` grants — the same data
- * `school.list` would return, with no second fetch and no loading flash.
+ * The active branch as staff read it on a screen, from the settled `me` grants
+ * — the same data `school.list` would return, with no second fetch and no
+ * loading flash. Two branches of one name also say where they are.
  */
 export function useActiveBranchName(): string | null {
+  const schools = useActiveSchools();
+  const { schoolId } = useActiveContext();
+  return branchTitle(schools, schoolId) || null;
+}
+
+/** The active branch's plain name, for what parents read and what prints. */
+export function useActiveSchoolName(): string | null {
+  const schools = useActiveSchools();
+  const { schoolId } = useActiveContext();
+  return schools.find((s) => s.id === schoolId)?.name ?? null;
+}
+
+function useActiveSchools() {
   const { me } = useMe();
-  const { organizationId, schoolId } = useActiveContext();
-  const membership = me?.memberships.find(
-    (m) => m.organization.id === organizationId,
-  );
-  return membership?.schools.find((s) => s.id === schoolId)?.name ?? null;
+  const { organizationId } = useActiveContext();
+  return me?.memberships.find((m) => m.organization.id === organizationId)?.schools ?? [];
 }
 
 /**

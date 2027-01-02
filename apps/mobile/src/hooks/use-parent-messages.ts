@@ -4,7 +4,7 @@ import { parentMessages } from "@repo/contracts/parent-messages";
 import type { ParentMessages } from "@repo/contracts/parent-messages";
 
 import { trpc } from "../lib/trpc";
-import { useActiveBranchName, useActiveContext } from "./use-active-context";
+import { useActiveSchoolName, useActiveContext } from "./use-active-context";
 import { usePermissions } from "./use-permissions";
 
 /**
@@ -15,7 +15,7 @@ import { usePermissions } from "./use-permissions";
 export function useParentMessages(): { m: ParentMessages | null; school: string } {
   const { organizationId, schoolId } = useActiveContext();
   const { has } = usePermissions();
-  const school = useActiveBranchName() ?? "";
+  const school = useActiveSchoolName() ?? "";
   const q = trpc.parentMessage.get.useQuery(
     { organizationId: organizationId ?? "", schoolId: schoolId ?? "" },
     { enabled: Boolean(organizationId && schoolId) && has("student:read"), staleTime: 5 * 60_000 },

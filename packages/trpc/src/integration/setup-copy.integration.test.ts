@@ -66,6 +66,7 @@ beforeAll(async () => {
   const [ours] = await db.select({ id: gradingScales.id }).from(gradingScales).where(eq(gradingScales.schoolId, w.a.schoolId!));
   const [everywhere] = (await resultSetupService.listClassDefaults(w.a, w.aYear)).filter((d) => d.classId === null);
   await resultSetupService.saveClassDefaults(w.a, w.admin, { academicYearId: w.aYear, forClassId: null, passRuleId: everywhere!.passRuleId, gradingScaleId: ours!.id });
+  await resultSetupService.saveClassDefaults(w.a, w.admin, { academicYearId: w.aYear, forClassId: one[0]!.id, passRuleId: null, noPassFail: true, gradingScaleId: null });
   await examConfigService.createGradingScale(w.a, { name: "Old", isDefault: true, bands: [{ gradeLabel: "X", minMarks: "0", maxMarks: "100" }] } as never);
   // A type switched off while a class still uses it: Computer must not start counting as a plain subject.
   await db.update(subjectTypes).set({ isActive: false }).where(and(eq(subjectTypes.schoolId, w.a.schoolId!), eq(subjectTypes.name, "Vocational")));
@@ -96,6 +97,7 @@ describe("copying another branch", () => {
     expect(draft.subjects).toContain("Urdu");
     expect(draft.typeOf["Computer"]).toBe("Vocational");
     expect(draft.classes[0]!.electives).toEqual(["Art"]);
+    expect(draft.classes.map((c) => [c.order, c.noPassFail ?? false])).toEqual([[1, true], [2, false]]);
     expect(draft.terms.map((t) => [t.startDate, t.endDate, t.weightage])).toEqual([
       ["2026-04-01", "2026-09-30", 40],
       ["2026-10-01", "2027-03-31", 60],
@@ -109,6 +111,8 @@ describe("copying another branch", () => {
     const [rule] = (await resultSetupService.listPassRules(w.b)).filter((x) => x.isActive);
     const must = await db.select({ name: subjects.name }).from(subjects).where(and(eq(subjects.schoolId, w.b.schoolId!), inArray(subjects.id, rule!.mustPassSubjectIds)));
     expect(must.map((x) => x.name).sort()).toEqual(["English", "Urdu"]);
+    const [first] = await db.select({ id: classes.id }).from(classes).where(and(eq(classes.schoolId, w.b.schoolId!), eq(classes.numericOrder, 1)));
+    expect((await resultSetupService.listClassDefaults(w.b, w.bYear)).filter((d) => d.noPassFail).map((d) => d.classId)).toEqual([first!.id]);
     expect(rule).toMatchObject({ name: "Our rule", minSubjects: 5, failingGrades: ["Low"], absentFailsPaper: false, exemptLeavesFullMarks: false });
     expect((await db.select({ board: schools.board }).from(schools).where(eq(schools.id, w.b.schoolId!)))[0]!.board).toBe("state");
     const [week] = await db.select().from(attendanceWeekPatterns).where(eq(attendanceWeekPatterns.schoolId, w.b.schoolId!));
@@ -190,6 +194,32 @@ describe("copying another branch", () => {
     await db.update(roleAssignments).set({ revokedAt: new Date() }).where(eq(roleAssignments.id, grant!.id));
     expect(await staffService.listAcrossBranches(organizationId, w.b.schoolId!)).toEqual([]);
   });
+
+  it("brings over how the other branch makes its final result", async () => {
+    const made = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, w.aYear)).orderBy(terms.sequenceNumber);
+    const save = (choice: "average" | "one_only" | "add_up", ids: string[]) =>
+      resultSetupService.saveSetup(w.a, w.admin, {
+        academicYearId: w.aYear, forClassId: null, kind: "final", termId: null, examId: null, choice,
+        lines: ids.map((termId) => ({ sources: [{ termId }], best: null, partNames: null, subjectIds: null, weight: null, mustPass: false })),
+        display: "full_marks", rankBy: "percent", rankTies: "competition", showRank: true, passRuleId: null, noPassFail: false,
+        final: { whenFailed: "not_promoted", compartmentMaxSubjects: null, minAttendancePercent: null },
+      });
+    const read = async () => {
+      const { draft, left } = await setupCopyService.draftFrom(w.b, w.a.schoolId!, false);
+      return { by: draft.finalBy, weights: draft.terms.map((t) => t.weightage), lost: left.includes("How the final result is made.") };
+    };
+    const [first, last] = made.map((t) => t.id) as [string, string];
+    expect(await read()).toEqual({ by: "weighted", weights: [40, 60], lost: false });
+    await save("average", [first, last]);
+    expect(await read()).toEqual({ by: "average", weights: [50, 50], lost: false });
+    await save("one_only", [last]);
+    expect(await read()).toEqual({ by: "last", weights: [50, 50], lost: false });
+    await save("one_only", [first]);
+    expect(await read()).toEqual({ by: "weighted", weights: [100, 0], lost: false });
+    // A way the draft has no answer for is left for later, and said.
+    await save("add_up", [first, last]);
+    expect(await read()).toEqual({ by: "later", weights: [50, 50], lost: true });
+  }, 60_000);
 
   it("never reads another organisation's branch", async () => {
     const other = await organizationService.createOrganization({ name: `${RUN}-x`, legalName: "X", slug: `${RUN}-x` });

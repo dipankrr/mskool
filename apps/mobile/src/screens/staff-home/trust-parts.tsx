@@ -1,3 +1,4 @@
+import { branchTitle } from "@repo/contracts/branch-name";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { HomeOrg } from "@repo/contracts";
 
@@ -106,13 +107,13 @@ export function TrustView({ org, onOpenBranch }: { org: HomeOrg; onOpenBranch: (
               key={branch.schoolId}
               style={styles.branchCard}
               onPress={() => onOpenBranch(branch.schoolId)}
-              accessibilityLabel={`${branch.name}, opens this branch`}
+              accessibilityLabel={`${branchTitle(branches, branch.schoolId) || branch.name}, opens this branch`}
               testID={`home-branch-${branch.schoolId}`}
             >
               <View style={styles.branchHead}>
                 <SchoolLogo logo={branches.find((x) => x.id === branch.schoolId)?.logo} size={28} radius={8} />
                 <ThemedText style={styles.branchName} numberOfLines={2}>
-                  {branch.name}
+                  {branchTitle(branches, branch.schoolId) || branch.name}
                 </ThemedText>
                 {behind ? (
                   <View style={styles.behind}>

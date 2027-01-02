@@ -333,6 +333,7 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
             { key: "staff-days-calendar", label: n.staffCalendar, href: "/staff-days/calendar", can: true },
             { key: "staff-days-settings", label: n.staffAttendanceSettings, href: "/staff-days/settings", can: has("staff_attendance:manage") },
             { key: "staff-days-check-in", label: n.staffCheckIn, href: "/staff-days/check-in", can: has("staff_attendance:manage") },
+            { key: "staff-days-times", label: n.staffTimes, href: "/staff-days/times", can: true },
             { key: "staff-days-leave-type", label: n.addLeaveType, href: "/staff-days/leave-type", action: true, can: has("staff_attendance:manage") },
             { key: "staff-days-taken", label: n.leaveTaken, href: "/staff-days/taken", can: has("staff_attendance:manage") },
           ],

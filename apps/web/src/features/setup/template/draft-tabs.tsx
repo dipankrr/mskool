@@ -1,10 +1,11 @@
 "use client";
 
-import { GRADING_PRESETS, gradingPreset, passRuleName, type DraftSubjectType, type GradingPreset, type TemplateDraft } from "@repo/contracts/setup-template";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { FINAL_BY, GRADING_PRESETS, PLAIN_PASS_RULE, gradingPreset, passRuleName, type DraftSubjectType, type GradingPreset, type TemplateDraft } from "@repo/contracts/setup-template";
+import { ChevronDownIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Switch } from "@/features/academics/desk/ui";
+import { btn } from "@/features/fees/desk/ui";
 import { setupCopy } from "@/features/exams/desk/setup/copy";
 import { cn } from "@/lib/utils";
 
@@ -16,16 +17,26 @@ import {
   addGrade,
   addTerm,
   addType,
+  badGrace,
+  countTerm,
   countingSubjects,
+  finalBy,
+  finishedTerms,
   freshTypeName,
   gradeRange,
+  lastTerm,
+  leaveOutTerm,
   removeGrade,
   removeTerm,
   removeType,
   renameType,
+  setFinalBy,
   setSubjectType,
   termProblems,
   toggleMustPass,
+  toggleNoPassFail,
+  mustPassInUse,
+  setMinSubjects,
   typeOfSubject,
   updateGrade,
   updatePassRule,
@@ -136,39 +147,81 @@ export function TermsTab({
 
 // ------------------------------------------------------- results and grading
 
-/** How much each term counts in the final result. A result question, so it sits here and not with the terms' dates. */
-function FinalResult({ draft, termOneLater, termOneNever, onChange }: { draft: TemplateDraft; termOneLater: boolean; termOneNever: boolean; onChange: Change }) {
+/** How the year's result is made. A result question, so it sits here and not with the terms' dates. */
+function FinalResult({ draft, firstDay, onChange }: { draft: TemplateDraft; firstDay: string | null; onChange: Change }) {
   const problems = termProblems(draft);
-  const one = draft.terms.length < 2;
+  const by = finalBy(draft);
+  if (draft.terms.length < 2) {
+    return (
+      <Box title={D.finalResult}>
+        <p className="text-[13px]">{D.oneTerm}</p>
+      </Box>
+    );
+  }
+  const over = finishedTerms(draft, firstDay);
+  const byTerms = by === "weighted" || by === "average";
+  const counted = draft.terms.filter((term) => term.weightage > 0).length;
+  const waiting = draft.terms.filter((term, i) => over[i] && term.weightage > 0).map((term) => term.name);
   return (
-    <Box title={D.finalResult} note={termOneNever || one ? undefined : D.finalNote}>
-      {termOneNever || one ? (
-        <p className="text-[13px]">{one ? D.oneTerm : D.termOneNever}</p>
-      ) : (
-        <ul className="space-y-1.5 text-[13px]">
-          {draft.terms.map((term, i) => (
-            <li key={i}>
-              <label className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate">{term.name}</span>
-                <span className="whitespace-nowrap">
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={100}
-                    value={term.weightage}
-                    onChange={(e) => onChange(updateTerm(draft, i, { weightage: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) }))}
-                    className={cn(inputCls, "w-16 text-right tabular-nums")}
-                  />
-                  <span className="ml-1 text-muted-foreground">%</span>
+    <Box title={D.finalResult} note={D.finalAsk}>
+      <div role="radiogroup" aria-label={D.finalAsk} className="-mx-2 grid gap-0.5">
+        {FINAL_BY.map((key) => (
+          <label key={key} className={cn("flex cursor-pointer items-start gap-2.5 rounded-[9px] px-2 py-1.5", by !== key && "hover:bg-sunk")}>
+            <input type="radio" name="final-by" checked={by === key} onChange={() => onChange(setFinalBy(draft, key))} className="mt-[3px] size-[15px] shrink-0 accent-primary" />
+            <span className="min-w-0">
+              <span className={cn("block text-[13px] font-medium", by === key && "font-semibold")}>{D.finalBy[key].title}</span>
+              <span className="block text-[12.5px] text-muted-foreground">{D.finalBy[key].body}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {byTerms ? (
+        <ul className="mt-3 space-y-1.5 border-t pt-3 text-[13px]">
+          {draft.terms.map((term, i) => {
+            const out = term.weightage === 0;
+            // By weight the link sits under the name, beside the % box; otherwise it takes the box's place.
+            return (
+              <li key={i} className={cn("flex items-center justify-between gap-3", by === "weighted" ? "min-h-8" : "min-h-7")}>
+                <span className={cn("min-w-0 flex-1", by === "average" && "flex items-baseline justify-between gap-3")}>
+                  <span className={cn("block truncate", out && (over[i] || by === "average") && "text-muted-foreground")}>{term.name}</span>
+                  {!over[i] && by === "weighted" ? null : out ? (
+                    <span className="shrink-0 text-[12.5px] text-muted-foreground">
+                      {D.leftOut} ·{" "}
+                      <button type="button" className={btn.link} onClick={() => onChange(countTerm(draft, i))}>
+                        {D.countIt}
+                      </button>
+                    </span>
+                  ) : counted > 1 ? (
+                    <button type="button" className={cn(btn.link, "shrink-0 text-[12.5px]")} aria-label={D.leaveOutLabel(term.name)} onClick={() => onChange(leaveOutTerm(draft, i))}>
+                      {D.leaveOut}
+                    </button>
+                  ) : null}
                 </span>
-              </label>
-            </li>
-          ))}
+                {by === "weighted" ? (
+                  <span className="whitespace-nowrap">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      aria-label={`${term.name} %`}
+                      min={0}
+                      max={100}
+                      value={term.weightage}
+                      onChange={(e) => onChange(updateTerm(draft, i, { weightage: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) }))}
+                      className={cn(inputCls, "w-16 text-right tabular-nums")}
+                    />
+                    <span className="ml-1 text-muted-foreground">%</span>
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
+      ) : (
+        <p className="mt-3 border-t pt-3 text-[13px]">{by === "last" ? D.lastAlone(lastTerm(draft)?.name ?? "") : D.laterNote}</p>
       )}
-      {problems.weightOff && !termOneNever ? <Info>{D.weightSum(problems.sum)}</Info> : null}
-      {termOneLater ? <Info calm>{D.termOneLater}</Info> : null}
+      {problems.weightOff ? <Info>{D.weightSum(problems.sum)}</Info> : null}
+      {byTerms && waiting.length > 0 ? <Info calm>{D.finishedTerms(waiting.join(", "))}</Info> : null}
+      <p className="mt-3 text-[12.5px] text-muted-foreground">{D.finalMore}</p>
     </Box>
   );
 }
@@ -182,16 +235,15 @@ export function GradingTab({
   haveTerms,
   haveScale,
   haveRule,
-  termOneLater,
-  termOneNever,
+  firstDay,
   onChange,
 }: {
   draft: TemplateDraft;
   haveTerms: boolean;
   haveScale: boolean;
   haveRule: boolean;
-  termOneLater: boolean;
-  termOneNever: boolean;
+  /** The school's first day on mskool, when it joined partway. */
+  firstDay: string | null;
   onChange: Change;
 }) {
   const g = draft.grading;
@@ -320,7 +372,7 @@ export function GradingTab({
             <Have text={D.haveFinal} href="/exams/setup?tab=made" link={D.openFinal} />
           </Box>
         ) : (
-          <FinalResult draft={draft} termOneLater={termOneLater} termOneNever={termOneNever} onChange={onChange} />
+          <FinalResult draft={draft} firstDay={firstDay} onChange={onChange} />
         )}
       </div>
 
@@ -335,78 +387,127 @@ export function GradingTab({
 
 const R = setupCopy.rules;
 
-/** The pass rule, with every field Exam setup has for one. */
+/**
+ * The pass rule: the two things every school knows, and the rest folded away.
+ * Which grades fail a graded subject is left to Exam setup, where the scale is.
+ */
 function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }) {
   const p = draft.passRule;
   const set = (patch: Partial<TemplateDraft["passRule"]>) => onChange(updatePassRule(draft, patch));
+  const [opened, setOpened] = useState(false);
+  // What's wrong must be in view.
+  const open = opened || badGrace(p);
+  const maybe: (string | null)[] = [
+    p.name.trim() ? R.name : null,
+    p.overallPercent !== null ? R.overallMin : null,
+    p.grace ? R.grace : null,
+    p.exemptLeavesFullMarks !== PLAIN_PASS_RULE.exemptLeavesFullMarks ? R.exemptLeaves : null,
+  ];
+  const used = maybe.filter((x): x is string => x !== null);
+  const mustPassFrom = p.minSubjects === null ? mustPassInUse(draft) : countingSubjects(draft);
   return (
-    <div className="space-y-5 text-[13px]">
-      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
-        <RuleField label={R.name}>
-          <input
-            aria-label={`${D.passing}: ${R.name}`}
-            value={p.name}
-            maxLength={100}
-            placeholder={passRuleName(p)}
-            onChange={(e) => set({ name: e.target.value })}
-            className={cn(inputCls, "w-full placeholder:font-normal placeholder:text-faint")}
-          />
+    <div className="text-[13px]">
+      <div className="flex flex-wrap gap-x-12 gap-y-4">
+        <RuleField label={D.passMark} hint={D.passMarkHelp}>
+          <NumberBox label={D.passMark} value={p.percent} max={100} onChange={(percent) => set({ percent })} className="w-20" />
+          <span className="ml-1.5 text-muted-foreground">%</span>
         </RuleField>
-        <RuleField label={R.subjectPass} hint={R.subjectPassHelp}>
-          <NumberBox label={R.subjectPass} value={p.percent} max={100} onChange={(percent) => set({ percent })} className="w-24" />
+        <RuleField label={D.mustPassHow}>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Seg<"all" | "some">
+              label={D.mustPassHow}
+              value={p.minSubjects === null ? "all" : "some"}
+              onChange={(v) => onChange(setMinSubjects(draft, v === "all" ? null : (p.minSubjects ?? Math.min(5, Math.max(1, countingSubjects(draft).length - 1)))))}
+              options={[
+                { value: "all", label: D.everySubject },
+                { value: "some", label: D.atLeast },
+              ]}
+            />
+            {p.minSubjects !== null ? (
+              <span className="flex items-center gap-2">
+                <NumberBox label={`${D.atLeast} ${D.nSubjects}`} whole value={p.minSubjects} max={30} onChange={(n) => n && set({ minSubjects: n })} className="w-16" />
+                {D.nSubjects}
+              </span>
+            ) : null}
+          </div>
         </RuleField>
-        <RuleField label={R.minSubjects} hint={R.minSubjectsHelp}>
-          <NumberBox label={R.minSubjects} whole value={p.minSubjects} max={30} onChange={(n) => set({ minSubjects: n || null })} className="w-24" />
-        </RuleField>
-        <RuleField label={R.overallMin} hint={D.blankNone}>
-          <NumberBox label={R.overallMin} value={p.overallPercent} max={100} onChange={(overallPercent) => set({ overallPercent })} className="w-24" />
+        {mustPassFrom.length ? (
+          <RuleField label={R.mustPass} hint={D.mustPassHint}>
+            <Chips names={mustPassFrom} on={(s) => p.mustPass.includes(s)} onTap={(s) => onChange(toggleMustPass(draft, s))} />
+          </RuleField>
+        ) : null}
+      </div>
+
+      <div className="mt-4">
+        <RuleField label={D.noPassFail} hint={D.noPassFailHint}>
+          <Chips names={draft.classes.map((c) => c.name)} on={(name) => !!draft.classes.find((c) => c.name === name)?.noPassFail} onTap={(name) => onChange(toggleNoPassFail(draft, name))} />
         </RuleField>
       </div>
 
-      <RuleField label={R.mustPass} hint={D.mustPassHint}>
-        <div className="flex flex-wrap gap-1.5">
-          {countingSubjects(draft).map((s) => {
-            const on = p.mustPass.includes(s);
-            return (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onChange(toggleMustPass(draft, s))}
-                className={cn(
-                  "h-7 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk",
-                  on && "bg-primary-tint font-semibold text-primary-strong shadow-none hover:bg-primary-tint",
-                )}
-              >
-                {s}
-              </button>
-            );
-          })}
-        </div>
-      </RuleField>
-
-      <div className="grid gap-x-10 gap-y-4 border-t pt-4 sm:grid-cols-2">
-        <div className="space-y-3">
-          <Toggle label={R.grace} on={p.grace !== null} onChange={(on) => set({ grace: on ? { perSubject: 5, total: 10 } : null })} />
-          {p.grace ? (
-            <div className="flex flex-wrap gap-x-5 gap-y-2">
-              <label className="flex items-center gap-2 text-muted-foreground">
-                {R.gracePer}
-                <NumberBox label={R.gracePer} value={p.grace.perSubject} max={999} onChange={(n) => set({ grace: { ...p.grace!, perSubject: n ?? 0 } })} className="w-16" />
-              </label>
-              <label className="flex items-center gap-2 text-muted-foreground">
-                {R.graceTotal}
-                <NumberBox label={R.graceTotal} value={p.grace.total} max={999} onChange={(n) => set({ grace: { ...p.grace!, total: n ?? 0 } })} className="w-16" />
-              </label>
+      <div className="mt-4 border-t pt-3">
+        <button type="button" aria-expanded={open} onClick={() => setOpened(!open)} className="flex w-full items-center gap-2 rounded-lg py-1 text-left">
+          <ChevronDownIcon className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} aria-hidden />
+          <span className="shrink-0 font-semibold">{D.moreRules}</span>
+          {open ? null : <span className={cn("min-w-0 truncate text-[12.5px]", used.length ? "font-medium text-primary-strong" : "text-muted-foreground")}>{used.length ? D.moreSet(used.join(", ")) : D.moreRulesHint}</span>}
+        </button>
+        {open ? (
+          <div className="mt-3 space-y-5">
+            <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+              <RuleField label={R.name} hint={D.ruleNameHint(passRuleName({ ...p, name: "" }))}>
+                <input
+                  aria-label={`${D.passing}: ${R.name}`}
+                  value={p.name}
+                  maxLength={100}
+                  placeholder={passRuleName(p)}
+                  onChange={(e) => set({ name: e.target.value })}
+                  className={cn(inputCls, "w-full placeholder:font-normal placeholder:text-faint")}
+                />
+              </RuleField>
+              <RuleField label={R.overallMin} hint={D.overallHint}>
+                <NumberBox label={R.overallMin} value={p.overallPercent} max={100} onChange={(overallPercent) => set({ overallPercent })} className="w-20" />
+              </RuleField>
             </div>
-          ) : null}
-          <Toggle label={R.absentFails} on={p.absentFailsPaper} onChange={(absentFailsPaper) => set({ absentFailsPaper })} />
-          <Toggle label={R.exemptLeaves} on={p.exemptLeavesFullMarks} onChange={(exemptLeavesFullMarks) => set({ exemptLeavesFullMarks })} />
-        </div>
-        <RuleField label={R.failingGrades} hint={R.failingGradesHelp}>
-          <GradeList value={p.failingGrades} onChange={(failingGrades) => set({ failingGrades })} />
-        </RuleField>
+
+            <div className="max-w-[520px] space-y-3">
+              <Toggle label={R.grace} on={p.grace !== null} onChange={(on) => set({ grace: on ? { perSubject: 5, total: 10 } : null })} />
+              {p.grace ? (
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  <label className="flex items-center gap-2 text-muted-foreground">
+                    {R.gracePer}
+                    <NumberBox label={R.gracePer} value={p.grace.perSubject} max={999} onChange={(n) => set({ grace: { ...p.grace!, perSubject: n ?? 0 } })} className="w-16" />
+                  </label>
+                  <label className="flex items-center gap-2 text-muted-foreground">
+                    {R.graceTotal}
+                    <NumberBox label={R.graceTotal} value={p.grace.total} max={999} onChange={(n) => set({ grace: { ...p.grace!, total: n ?? 0 } })} className="w-16" />
+                  </label>
+                </div>
+              ) : null}
+              <Toggle label={R.exemptLeaves} hint={D.exemptHint} on={p.exemptLeavesFullMarks} onChange={(exemptLeavesFullMarks) => set({ exemptLeavesFullMarks })} />
+            </div>
+          </div>
+        ) : null}
       </div>
+    </div>
+  );
+}
+
+function Chips({ names, on, onTap }: { names: string[]; on: (name: string) => boolean; onTap: (name: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {names.map((name) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={on(name)}
+          onClick={() => onTap(name)}
+          className={cn(
+            "h-7 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk",
+            on(name) && "bg-primary-tint font-semibold text-primary-strong shadow-none hover:bg-primary-tint",
+          )}
+        >
+          {name}
+        </button>
+      ))}
     </div>
   );
 }
@@ -421,31 +522,15 @@ function RuleField({ label, hint, children }: { label: string; hint?: string; ch
   );
 }
 
-function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="font-medium">{label}</span>
+      <span className="min-w-0">
+        <span className="font-medium">{label}</span>
+        {hint ? <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span> : null}
+      </span>
       <Switch label={label} on={on} onChange={onChange} />
     </div>
-  );
-}
-
-/** "D, E": what's typed stays as typed, so a comma can be. */
-function GradeList({ value, onChange }: { value: string[]; onChange: (grades: string[]) => void }) {
-  const [text, setText] = useState(value.join(", "));
-  return (
-    <input
-      aria-label={R.failingGrades}
-      placeholder="E"
-      maxLength={120}
-      value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        const grades = e.target.value.split(",").map((g) => g.trim().toUpperCase().slice(0, 10));
-        onChange([...new Set(grades.filter(Boolean))].slice(0, 20));
-      }}
-      className={cn(inputCls, "w-full placeholder:font-normal placeholder:text-faint")}
-    />
   );
 }
 

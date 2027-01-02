@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import {
   PARENT_LANGUAGES,
   PARENT_MESSAGE_KINDS,
@@ -71,7 +72,7 @@ export function WhatsappMessagesPage() {
     <div className="pb-16">
       <PageHead
         title={c.title}
-        sub={c.sub(branch)}
+        sub={c.sub(branchTitle(schools, schoolId))}
         right={
           sources.data?.length ? (
             <button type="button" className={btn.sec} onClick={() => setCopying(true)}>

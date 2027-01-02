@@ -52,7 +52,7 @@ export type Person = {
   away?: readonly Span[];
   teaches: boolean;
   /** Newest first. */
-  profiles: readonly { from: string; group: Group | null; weekdays: Week | null }[];
+  profiles: readonly { from: string; group: Group | null; weekdays: Week | null; starts?: readonly (string | null)[] | null }[];
   marks: ReadonlyMap<string, Mark>;
   leaves: readonly Leave[];
   balances: readonly BalanceFact[];
@@ -79,7 +79,7 @@ export const leaveYearEnd = (year: number): string => `${year + 1}-03-31`;
 const toHalf = (n: number) => Math.round(n * 2) / 2;
 
 /** The newest entry that has begun. Before the oldest one, the oldest counts for a week and nothing does for a person. */
-const inForce = <T extends { from: string }>(rows: readonly T[], date: string): T | undefined => rows.find((r) => r.from <= date);
+export const inForce = <T extends { from: string }>(rows: readonly T[], date: string): T | undefined => rows.find((r) => r.from <= date);
 
 export function groupOn(person: Person, date: string): Group {
   return inForce(person.profiles, date)?.group ?? (person.teaches ? "teaching" : "office");

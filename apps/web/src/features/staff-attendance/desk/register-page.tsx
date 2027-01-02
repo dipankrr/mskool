@@ -12,7 +12,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { metres, num, staffAttCopy as c } from "./copy";
-import { GROUPS, addMonths, dayLong, dayName, jobLine, matches, monthName, spanOf, timeOf, useAttScope, useSave, weekdayOf, whenSaved, type LeaveType, type Register, type StaffDayState, type StaffMark } from "./data";
+import { GROUPS, addMonths, clock, dayLong, dayName, jobLine, matches, monthName, spanOf, timeOf, useAttScope, useSave, weekdayOf, whenSaved, type LeaveType, type Register, type StaffDayState, type StaffMark } from "./data";
 import { describe, draftOf, leftOf, letterOf, lettersOf, pickable, sameDraft } from "./logic";
 import { AttendanceReady, type ReadyInfo } from "./ready";
 import { registerHtml, registerSheet } from "./register-print";
@@ -297,6 +297,7 @@ function CellPopover({ cell, types, today, onClose }: { cell: Cell; types: Leave
                 {data.checkIn ? (
                   <p className="mt-0.5 text-[12.5px] text-muted-foreground">
                     {c.phones.cell(timeOf(data.checkIn.at), metres(data.checkIn.distance))}
+                    {data.checkIn.due ? `, ${c.phones.due(clock(data.checkIn.due.at))}` : ""}
                     {data.checkIn.state === "waiting" ? `. ${c.phones.cellWaiting}` : data.checkIn.state === "refused" ? `. ${c.phones.saidNo(data.checkIn.refusal)}` : ""}
                   </p>
                 ) : null}

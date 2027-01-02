@@ -1,5 +1,6 @@
+import { formatClock, weekdaySpan } from "../../lib/format";
 import { num, staffDaysCopy as c } from "./copy";
-import type { DayPerson, LeaveType, StaffDayState, StaffMark } from "./data";
+import type { DayPerson, Due, LeaveType, StaffDayState, StaffMark } from "./data";
 
 /** What the marking and month screens work out for themselves. Pure, so it is tested. */
 
@@ -191,6 +192,46 @@ export function sortCheckIns(people: readonly DayPerson[]) {
     in: rest.filter((p) => ["present", "late", "half", "on_duty", "worked_off"].includes(p.state.kind)),
     out: rest.filter((p) => p.state.kind === "absent" || p.state.kind === "leave"),
   };
+}
+
+// ── Start times (ADR-137). Weeks are Sunday first; people read them Monday first. ──
+
+/** Sunday-first positions, in the order a week is read. */
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+export type Starts = readonly (string | null)[];
+export const NO_STARTS: Starts = [null, null, null, null, null, null, null];
+
+/** The days that share a time, in reading order: each time once, with its days counted from Monday. */
+function byTime(week: Starts): { at: string; days: number[] }[] {
+  const out = new Map<string, number[]>();
+  WEEK_ORDER.forEach((d, i) => {
+    const at = week[d];
+    if (at) out.set(at, [...(out.get(at) ?? []), i]);
+  });
+  return [...out].map(([at, days]) => ({ at, days }));
+}
+const say = (x: { at: string; days: number[] }) => `${weekdaySpan(x.days)} ${formatClock(x.at)}`;
+
+/** "Sat 7:30 am", or that every day is the same. */
+export const otherDays = (starts: Starts, usual: string): string => byTime(starts.map((s) => (s === usual ? null : s))).map(say).join(", ") || c.times.same;
+
+/** "6:30 am", or "6:30 am, Tue and Wed 10:30 am": the time most days have, then the days that differ. */
+export function dueText(due: readonly (Due | null)[]): string {
+  const [most, ...rest] = byTime(due.map((d) => d?.at ?? null)).sort((a, b) => b.days.length - a.days.length);
+  return most ? [formatClock(most.at), ...rest.map(say)].join(", ") : c.times.noDays;
+}
+/** "From the timetable", or "Own time and timetable" when the days come from different places. */
+export function dueFrom(due: readonly (Due | null)[]): string | null {
+  const froms = (["own", "timetable", "group"] as const).filter((f) => due.some((d) => d?.from === f));
+  if (froms.length < 2) return froms[0] ? c.times.from[froms[0]] : null;
+  const text = `${froms.slice(0, -1).map((f) => c.times.fromPart[f]).join(", ")} and ${c.times.fromPart[froms.at(-1)!]}`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Where the sheet starts: the times all of them already have, or nothing when they differ. */
+export function sharedStarts(people: readonly { starts: Starts | null }[]): Starts | null {
+  const [first, ...rest] = people.map((p) => p.starts);
+  return first && rest.every((s) => s?.every((x, i) => x === first[i])) ? first : null;
 }
 
 /** Minutes after midnight to "9:10 am". */

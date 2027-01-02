@@ -1,3 +1,4 @@
+import { branchTitle } from "@repo/contracts/branch-name";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
@@ -284,8 +285,8 @@ export function MoveSheet({
   const move = trpc.staff.move.useMutation();
   const others = branches.filter((b) => b.id !== fromSchoolId);
   const [to, setTo] = useState<string | null>(others[0]?.id ?? null);
-  const from = branches.find((b) => b.id === fromSchoolId)?.name ?? "this branch";
-  const target = branches.find((b) => b.id === to)?.name ?? "";
+  const from = branchTitle(branches, fromSchoolId) || "this branch";
+  const target = branchTitle(branches, to);
 
   async function save() {
     if (!organizationId || !to) return;
@@ -328,7 +329,7 @@ export function MoveSheet({
                 <AppIcon name="school" size={16} color={colors.accentDeep} />
               </View>
               <ThemedText variant="bodyStrong" style={styles.grow}>
-                {branch.name}
+                {branchTitle(branches, branch.id)}
               </ThemedText>
               <View style={[styles.radio, on ? styles.radioOn : null]} />
             </Pressable>

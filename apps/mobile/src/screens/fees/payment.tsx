@@ -12,7 +12,7 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { SelectField } from "../../components/select-field";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
+import { useActiveSchoolName, useActiveContext } from "../../hooks/use-active-context";
 import { useParentContacts, useParentMessages } from "../../hooks/use-parent-messages";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
@@ -49,7 +49,7 @@ type Open = { kind: "transition"; spec: PaymentActionSpec } | { kind: "refund" }
 export function PaymentScreen() {
   const params = useLocalSearchParams<{ paymentId?: string; studentName?: string; className?: string; recorded?: string }>();
   const { organizationId, schoolId, academicYear, ready, yearPending } = useActiveContext();
-  const branchName = useActiveBranchName();
+  const branchName = useActiveSchoolName();
   const { has } = usePermissions();
   const paymentId = params.paymentId ?? "";
   const justRecorded = params.recorded === "1";

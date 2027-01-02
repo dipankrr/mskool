@@ -1,3 +1,4 @@
+import { branchTitle } from "@repo/contracts/branch-name";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
@@ -91,7 +92,7 @@ export function SchoolArea() {
                 <Pressable
                   key={branch.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`${branch.name}${here ? ", you are here" : ""}`}
+                  accessibilityLabel={`${branchTitle(branches, branch.id)}${here ? ", you are here" : ""}`}
                   onPress={() => (has("school:update") ? router.push({ pathname: "/branch-form", params: { id: branch.id } }) : router.push("/branches"))}
                   style={({ pressed }) => [styles.branch, here ? styles.branchHere : null, pressed ? styles.pressed : null]}
                   testID={`more-branch-${branch.id}`}

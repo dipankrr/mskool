@@ -11,6 +11,7 @@ import { authCopyBn } from "./copy.bn";
 const authCopyEn = {
   phoneTenDigits: "A phone number is 10 digits.",
   phoneNumber: "Phone number",
+  digitsLeft: (n: number) => (n === 1 ? "1 more digit" : `${n} more digits`),
 
   // The brand side of the page.
   heroTitle: "Your whole school, on one desk.",
@@ -30,7 +31,8 @@ const authCopyEn = {
   staffTitle: "Sign in",
   staffLead: "Use the phone number your school has for you.",
   continue: "Continue",
-  newHere: "New here? The school office gives you a 6-digit joining code. We'll ask for it next.",
+  newHereTitle: "New here?",
+  newHere: "The school office gives you a 6-digit joining code. We'll ask for it next.",
 
   // Staff: password step.
   welcomeBack: "Welcome back",
@@ -77,7 +79,8 @@ const authCopyEn = {
   backToStaff: "Staff sign in",
   // Family steps (ADR-097): the same as staff, with a code from the school.
   familyLead: "Use the phone number you gave your child's school.",
-  familyNewHere: "First time? Your child's school sends you a 6-digit code, often on WhatsApp. We'll ask for it next.",
+  familyNewHereTitle: "First time?",
+  familyNewHere: "Your child's school sends you a 6-digit code, often on WhatsApp. We'll ask for it next.",
   familyForgotBody: "Ask your child's school for a new code. You'll set a new password with it.",
   familyHaveCode: "I have a code from the school",
   familyCodeLead: "The 6-digit code your child's school sent you.",

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ArrowLeftIcon, ArrowRightIcon, KeyRoundIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, KeyRoundIcon, LockKeyholeIcon, LogInIcon, UsersRoundIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -29,7 +29,9 @@ import {
 
 type Step = "phone" | "password" | "code" | "newPassword";
 
-export const primaryButton = "h-12 w-full rounded-xl text-[15px] font-semibold";
+/** Off is plain grey, not a paler green: a pale green button still looks like one to press. */
+export const primaryButton =
+  "h-12 w-full rounded-xl text-[15px] font-semibold disabled:bg-foreground/[0.07] disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none";
 
 /** What differs between the staff and family sign-in; the steps are the same. */
 const kinds = {
@@ -39,6 +41,7 @@ const kinds = {
     username: staffUsername,
     title: () => t.staffTitle,
     lead: () => t.staffLead,
+    newHereTitle: () => t.newHereTitle,
     newHere: () => t.newHere,
     forgotBody: () => t.forgotBody,
     haveCode: () => t.haveCode,
@@ -52,6 +55,7 @@ const kinds = {
     username: (digits: string) => digits,
     title: () => t.familyTitle,
     lead: () => t.familyLead,
+    newHereTitle: () => t.familyNewHereTitle,
     newHere: () => t.familyNewHere,
     forgotBody: () => t.familyForgotBody,
     haveCode: () => t.familyHaveCode,
@@ -215,7 +219,7 @@ function PhoneSignIn({
 
   const primary =
     step === "phone"
-      ? { label: t.continue, enabled: phone.trim().length > 0 }
+      ? { label: t.continue, enabled: digits.length === 10 }
       : step === "password"
         ? { label: t.signIn, enabled: password.length > 0 }
         : step === "code"
@@ -226,7 +230,7 @@ function PhoneSignIn({
     <form onSubmit={submit} noValidate key={step} className="animate-in fade-in slide-in-from-right-3 duration-300">
       {step === "phone" ? (
         <>
-          <StepHead title={k.title()} lead={k.lead()} />
+          <StepHead icon={kind === "staff" ? LogInIcon : UsersRoundIcon} tone="phone" title={k.title()} lead={k.lead()} />
           <FieldLabel htmlFor={id("phone")}>{t.phoneNumber}</FieldLabel>
           <PhoneInput
             id={id("phone")}
@@ -246,7 +250,7 @@ function PhoneSignIn({
 
       {step === "password" ? (
         <>
-          <StepHead title={t.welcomeBack} lead={<PhoneChip digits={digits} onChange={() => goto("phone")} />} />
+          <StepHead icon={LockKeyholeIcon} tone="password" title={t.welcomeBack} lead={<PhoneChip digits={digits} onChange={() => goto("phone")} />} />
           {/* For password managers: the saved login is the phone number. */}
           <input type="text" name="username" autoComplete="username" value={digits} readOnly hidden />
           <div className="mb-1.5 flex items-baseline justify-between">
@@ -292,6 +296,8 @@ function PhoneSignIn({
         <>
           <StepDots at={1} of={2} />
           <StepHead
+            icon={KeyRoundIcon}
+            tone="code"
             title={t.codeTitle}
             lead={
               <>
@@ -320,7 +326,7 @@ function PhoneSignIn({
       {step === "newPassword" ? (
         <>
           <StepDots at={2} of={2} />
-          <StepHead title={t.newPasswordTitle} lead={t.newPasswordLead} />
+          <StepHead icon={LockKeyholeIcon} tone="password" title={t.newPasswordTitle} lead={t.newPasswordLead} />
           <input type="text" name="username" autoComplete="username" value={digits} readOnly hidden />
           <FieldLabel htmlFor={id("new")}>{t.newPassword}</FieldLabel>
           <PasswordInput
@@ -388,7 +394,13 @@ function PhoneSignIn({
       </div>
 
       {step === "phone" ? (
-        <p className="mt-5 text-[13px] leading-relaxed text-muted-foreground">{k.newHere()}</p>
+        <div className="mt-6 flex gap-3 border-t pt-5">
+          <KeyRoundIcon className="mt-0.5 size-[18px] shrink-0 text-area-fees" aria-hidden />
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            <b className="block font-semibold text-foreground">{k.newHereTitle()}</b>
+            {k.newHere()}
+          </p>
+        </div>
       ) : null}
     </form>
   );

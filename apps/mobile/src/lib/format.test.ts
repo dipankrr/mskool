@@ -10,6 +10,7 @@ import {
   localDateToIso,
   todayIso,
   weekdayShort,
+  weekdaySpan,
 } from "./format";
 
 describe("isIsoDate", () => {
@@ -90,6 +91,12 @@ describe("formatReadableDate / formatReadableDateRange", () => {
     expect(formatReadableDateRange(null, "2026-03-31")).toBe("31 Mar 2026");
     expect(formatReadableDateRange("2025-04-01", null)).toBe("1 Apr 2025");
     expect(formatReadableDateRange(null, null)).toBe("—");
+  });
+});
+
+describe("weekdaySpan", () => {
+  it("says days the way people do, counting from Monday", () => {
+    expect([[5], [1, 2], [0, 1, 2, 3, 4, 5], [0, 2, 4], [5, 6], []].map(weekdaySpan)).toEqual(["Sat", "Tue and Wed", "Mon to Sat", "Mon, Wed and Fri", "Sat and Sun", "—"]);
   });
 });
 

@@ -16,6 +16,7 @@ export type Day = Out["day"];
 export type DayPerson = Day["people"][number];
 export type StaffDayState = DayPerson["state"];
 export type CheckIn = NonNullable<DayPerson["checkIn"]>;
+export type Due = NonNullable<CheckIn["due"]>;
 export type LeaveType = Day["types"][number];
 export type StaffMark = In["saveDay"]["people"][number]["mark"];
 export type Register = Out["register"];

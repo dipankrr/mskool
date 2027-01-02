@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { AlertCircleIcon, CheckIcon, EyeIcon, EyeOffIcon } from "lucide-react";
+import { AlertCircleIcon, CheckIcon, EyeIcon, EyeOffIcon, PhoneIcon, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { authCopy } from "@/features/auth/copy";
@@ -62,7 +62,8 @@ export function PhoneInput({
   const ref = useRef<HTMLInputElement>(null);
   return (
     <div className={cn(shell, className)}>
-      <span className="flex h-full items-center border-r border-border pr-3 pl-3.5 text-[15px] font-medium text-ink-2 tabular-nums">
+      <span className="flex h-full items-center gap-2 border-r border-border pr-3 pl-3.5 text-[15px] font-medium text-ink-2 tabular-nums">
+        <PhoneIcon className="size-4 text-muted-foreground" aria-hidden />
         +91
       </span>
       <input
@@ -92,6 +93,16 @@ export function PhoneInput({
         }}
         {...props}
       />
+      {/* Why the button is still off, and the moment it turns on. */}
+      <span className="flex shrink-0 items-center pr-3.5 text-[12.5px] text-muted-foreground tabular-nums" aria-live="polite">
+        {value.length === 10 ? (
+          <span className="grid size-5 animate-in place-items-center rounded-full bg-primary text-primary-foreground duration-200 zoom-in-50">
+            <CheckIcon className="size-3" strokeWidth={3} aria-hidden />
+          </span>
+        ) : value.length > 0 ? (
+          authCopy.digitsLeft(10 - value.length)
+        ) : null}
+      </span>
     </div>
   );
 }
@@ -251,10 +262,30 @@ export function FormError({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Each step has its own icon and colour, so the change of step is seen before it is read. */
+const headTones = {
+  phone: "bg-primary-tint text-primary-strong",
+  code: "bg-area-fees-tint text-area-fees",
+  password: "bg-area-classes-tint text-area-classes",
+};
+
 /** Heading block every step opens with. */
-export function StepHead({ title, lead }: { title: string; lead?: React.ReactNode }) {
+export function StepHead({
+  title,
+  lead,
+  icon: Icon,
+  tone,
+}: {
+  title: string;
+  lead?: React.ReactNode;
+  icon: LucideIcon;
+  tone: keyof typeof headTones;
+}) {
   return (
     <div className="mb-7">
+      <span className={cn("mb-4 grid size-11 place-items-center rounded-[13px]", headTones[tone])} aria-hidden>
+        <Icon className="size-[22px]" strokeWidth={2} />
+      </span>
       <h1 className="font-heading text-[30px] leading-[1.1] font-semibold tracking-[-0.02em] text-foreground">
         {title}
       </h1>

@@ -131,6 +131,7 @@ export function Register({ sheet, received, onRegister }: { sheet: Sheet; receiv
 
 export function StudentRail({
   work,
+  firstMonth,
   names,
   stamp,
   today,
@@ -144,6 +145,8 @@ export function StudentRail({
   onClose,
 }: {
   work: Work;
+  /** The sheet's first month, for the old due's hint. */
+  firstMonth: string;
   names: Map<string, string>;
   stamp: OldFeeStamp;
   today: string;
@@ -309,7 +312,7 @@ export function StudentRail({
       ) : null}
 
       <section className="grid gap-3 border-t pt-4">
-        <Labelled label={t.rail.oldDueHint}>
+        <Labelled label={t.rail.oldDueHint(firstMonth)}>
           {s.facts.oldDueInApp === null ? (
             <AmountBox
               label={t.rail.oldDue}

@@ -63,6 +63,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     allStaff: "সব স্টাফ",
     roles: "রোল ও অ্যাক্সেস",
     staffAttendance: "স্টাফ হাজিরা",
+    staffTimes: "স্টাফের শুরুর সময়",
     staffLeave: "স্টাফের ছুটি",
     staffCalendar: "স্টাফ ক্যালেন্ডার",
     payOverview: "এক নজরে",

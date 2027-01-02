@@ -9,7 +9,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { examsCopy as e } from "../copy";
-import { useExamBase, useExamList, useNames, usePassRules, useTerms, useYearMappings } from "../data";
+import { useExamBase, useExamList, useNames, usePassRules, useTerms, useYearDefaults, useYearMappings } from "../data";
 import { Card, Field, Note, Seg, Skeleton, Switch, Tick, btn, inputClass, selectClass } from "../ui";
 import { setupCopy as c } from "./copy";
 import { buildSetup, formOf, setupSentence, type Choice, type CustomLine, type SavedSetup, type SetupForm, type TargetKind, type WhenFailed } from "./result-form";
@@ -37,6 +37,11 @@ export function MadeSection() {
   const setup = trpc.exam.resultsV2.setup.useQuery(key, { enabled: Boolean(yearId) && has("exam:read"), staleTime: 30_000 });
   // A class with no setup of its own follows the one saved for every class.
   const school = trpc.exam.resultsV2.setup.useQuery({ ...key, forClassId: null }, { enabled: Boolean(yearId && classId) && has("exam:read"), staleTime: 30_000 });
+
+  const defaults = useYearDefaults();
+  const fromSchool = (school.data as SavedSetup | null | undefined) ?? null;
+  // A class with no pass or fail keeps that when it starts from every class's setup.
+  const noPassFail = (defaults.data ?? []).some((d) => d.classId === classId && classId !== null && d.noPassFail);
 
   if (terms.isLoading || exams.isLoading) return <Skeleton className="h-[420px] rounded-[14px]" />;
 
@@ -76,19 +81,19 @@ export function MadeSection() {
           })}
         </ul>
       </Card>
-      {setup.isLoading || (classId && school.isLoading) ? (
+      {setup.isLoading || (classId && (school.isLoading || defaults.isLoading)) ? (
         <Skeleton className="h-[420px] rounded-[14px]" />
       ) : setup.isError ? (
         <Note tone="cri">{errorMessage(setup.error)}</Note>
-      ) : classId && school.isLoadingError ? (
-        <Note tone="cri">{errorMessage(school.error)}</Note>
+      ) : classId && (school.isLoadingError || defaults.isLoadingError) ? (
+        <Note tone="cri">{errorMessage(school.error ?? defaults.error)}</Note>
       ) : (
         <SetupForm
-          key={`${current.kind}:${current.termId}:${classId}:${setup.dataUpdatedAt}:${classId ? school.dataUpdatedAt : ""}`}
+          key={`${current.kind}:${current.termId}:${classId}:${setup.dataUpdatedAt}:${classId ? school.dataUpdatedAt : ""}:${noPassFail}`}
           pick={current}
           classId={classId}
           saved={(setup.data as SavedSetup | null) ?? null}
-          inherited={classId && !setup.data ? ((school.data as SavedSetup | null) ?? null) : null}
+          inherited={classId && !setup.data && fromSchool ? (noPassFail ? { ...fromSchool, passRuleId: null } : fromSchool) : null}
           sources={sources}
           lineSources={lineSources}
           examIds={new Set(counted.map((x) => x.id))}

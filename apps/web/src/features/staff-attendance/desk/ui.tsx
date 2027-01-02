@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { staffAttCopy as c } from "./copy";
 import type { Person } from "./data";
 
-export { Card, CardHead, DeskDialog, Face, Field, NoAccess, PageHead, RowMenu, Seg, Skeleton, Switch, Tag, btn, inputClass, td, th } from "@/features/academics/desk/ui";
+export { Card, CardHead, DeskDialog, Face, Field, NoAccess, PageHead, RowMenu, Seg, Skeleton, Switch, Tag, Tick, btn, inputClass, td, th } from "@/features/academics/desk/ui";
 
 export function Failed({ onRetry }: { onRetry: () => void }) {
   return (

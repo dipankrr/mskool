@@ -1,6 +1,8 @@
+import { branchTitle } from "@repo/contracts/branch-name";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { useActiveContext } from "../../hooks/use-active-context";
 import { spacing } from "../../theme/tokens";
 import { staffDaysCopy as c } from "./copy";
 import { useSave } from "./data";
@@ -21,6 +23,7 @@ export function CopyBranch({ branches, body, onCopy }: { branches: readonly { id
 }
 
 function CopySheet({ branches, body, onCopy, onClose }: { branches: readonly { id: string; name: string }[]; body: string; onCopy: (fromSchoolId: string) => Promise<unknown>; onClose: () => void }) {
+  const { branches: mine } = useActiveContext();
   const [from, setFrom] = useState(branches[0]!.id);
   const { pending, error, save } = useSave(onClose);
   return (
@@ -39,7 +42,7 @@ function CopySheet({ branches, body, onCopy, onClose }: { branches: readonly { i
       <Hint>{body}</Hint>
       <View style={styles.options}>
         {branches.map((b) => (
-          <Option key={b.id} title={b.name} on={b.id === from} disabled={pending} onPress={() => setFrom(b.id)} testID={`copy-from-${b.id}`} />
+          <Option key={b.id} title={branchTitle(mine, b.id) || b.name} on={b.id === from} disabled={pending} onPress={() => setFrom(b.id)} testID={`copy-from-${b.id}`} />
         ))}
       </View>
       <Refusal text={error} />

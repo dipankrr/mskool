@@ -68,6 +68,7 @@ const shellCopyEn = {
     allStaff: "All staff",
     roles: "Roles & access",
     staffAttendance: "Staff attendance",
+    staffTimes: "Staff start times",
     staffLeave: "Staff leave",
     staffCalendar: "Staff calendar",
     payOverview: "Overview",

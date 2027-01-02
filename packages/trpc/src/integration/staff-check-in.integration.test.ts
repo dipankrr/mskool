@@ -80,7 +80,7 @@ describe("turning it on", () => {
     await expect(tap("Ritika")).rejects.toThrow(/marks attendance itself/);
     await expect(staffCheckInService.updateSettings(scope, { way: "auto" })).rejects.toThrow(/where the school is/);
     await staffCheckInService.updateSettings(scope, { way: "auto", place: gate, startsAt: { teaching: "09:00", office: "08:00" } });
-    expect((await today("Ritika"))!.checkIn).toEqual({ way: "auto", startsAt: "09:00", spareMinutes: 10 });
+    expect((await today("Ritika"))!.checkIn).toEqual({ way: "auto", startsAt: "09:00", startsFrom: "group", spareMinutes: 10 });
     expect((await staffAttendanceService.info(scope, office)).checkInWay).toBe("auto");
   });
   it("days before it was turned on stay the office's", async () => {

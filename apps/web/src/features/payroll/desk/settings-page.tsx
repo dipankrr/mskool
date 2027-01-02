@@ -37,7 +37,7 @@ function Row({ title, sub, children }: { title: string; sub: string; children: R
 }
 
 function SettingsBody({ info }: { info: ReadyInfo }) {
-  const { scope, branch, can } = usePayrollScope();
+  const { scope, branchLabel, can } = usePayrollScope();
   const { has } = useActiveContext();
   const access = trpc.payroll.access.useQuery(scope);
   const update = trpc.payroll.updateSettings.useMutation();
@@ -56,7 +56,7 @@ function SettingsBody({ info }: { info: ReadyInfo }) {
 
   return (
     <div className="pb-12">
-      <PageHead title={t.title} sub={branch || t.sub} />
+      <PageHead title={t.title} sub={branchLabel || t.sub} />
       <Card>
         <Row title={t.how} sub={t.howSub}>
           <div role="radiogroup" aria-label={t.how} className="grid gap-3 sm:grid-cols-2">

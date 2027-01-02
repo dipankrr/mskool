@@ -12,6 +12,7 @@ import {
   starterFees,
   termsFor,
   type CopySource,
+  type FinalBy,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
@@ -124,22 +125,38 @@ async function calendarOf(schoolId: string, from: Session, to: Session): Promise
 }
 
 /** Each term's weight in the school-wide weighted final result, if it has one. */
-async function finalWeights(schoolId: string, yearId: string): Promise<Map<string, number>> {
+async function finalOf(schoolId: string, yearId: string): Promise<{ choice: string; terms: { id: string; weight: number | null }[] } | null> {
   const rows = await db
-    .select({ termId: resultSetupLineSources.termId, weight: resultSetupLines.weight })
+    .select({ choice: resultSetups.choice, termId: resultSetupLineSources.termId, weight: resultSetupLines.weight })
     .from(resultSetups)
     .innerJoin(resultSetupLines, eq(resultSetupLines.setupId, resultSetups.id))
     .innerJoin(resultSetupLineSources, eq(resultSetupLineSources.lineId, resultSetupLines.id))
-    .where(
-      and(
-        eq(resultSetups.schoolId, schoolId),
-        eq(resultSetups.academicYearId, yearId),
-        eq(resultSetups.kind, "final"),
-        eq(resultSetups.choice, "weighted"),
-        isNull(resultSetups.classId),
-      ),
-    );
-  return new Map(rows.flatMap((r) => (r.termId && r.weight !== null ? [[r.termId, Number(r.weight)] as const] : [])));
+    .where(and(eq(resultSetups.schoolId, schoolId), eq(resultSetups.academicYearId, yearId), eq(resultSetups.kind, "final"), isNull(resultSetups.classId)));
+  if (rows.length === 0) return null;
+  return { choice: rows[0]!.choice, terms: rows.flatMap((r) => (r.termId ? [{ id: r.termId, weight: r.weight === null ? null : Number(r.weight) }] : [])) };
+}
+
+/**
+ * That final as the draft asks it. Nothing chosen there stays not chosen; a way
+ * the draft has no answer for (the best few, lines by part) is left for later and `lost`.
+ */
+function finalForDraft(final: Awaited<ReturnType<typeof finalOf>>, termIds: string[]): { by: FinalBy; weights: number[]; lost: boolean } {
+  const even = wholeWeights(Math.max(1, termIds.length));
+  if (!final) return { by: "later", weights: even, lost: false };
+  const at = (id: string) => final.terms.find((t) => t.id === id);
+  if (final.choice === "weighted") {
+    const weights = termIds.map((id) => at(id)?.weight ?? 0);
+    if (weights.every(Number.isInteger) && weights.reduce((a, w) => a + w, 0) === 100) return { by: "weighted", weights, lost: false };
+  }
+  if (final.choice === "average") {
+    const share = wholeWeights(Math.max(1, final.terms.length));
+    return { by: "average", weights: termIds.map((id) => (at(id) ? share.shift()! : 0)), lost: false };
+  }
+  if (final.choice === "one_only" && final.terms.length === 1) {
+    const only = final.terms[0]!.id;
+    return only === termIds.at(-1) ? { by: "last", weights: even, lost: false } : { by: "weighted", weights: termIds.map((id) => (id === only ? 100 : 0)), lost: false };
+  }
+  return { by: "later", weights: even, lost: true };
 }
 
 export const setupCopyService = {
@@ -195,7 +212,7 @@ export const setupCopyService = {
     if (!source || !own) throw refuse("NOT_FOUND", "That branch was not found.");
 
     const yearId = from?.id;
-    const [classRows, sectionRows, mapRows, allTypes, termRows, weights, scaleRows, ruleRows, defaults, calendar, copiedFees] = await Promise.all([
+    const [classRows, sectionRows, mapRows, allTypes, termRows, final, scaleRows, ruleRows, defaults, calendar, copiedFees] = await Promise.all([
       db
         .select({ id: classes.id, name: classes.name, order: classes.numericOrder })
         .from(classes)
@@ -233,7 +250,7 @@ export const setupCopyService = {
             .where(eq(terms.academicYearId, yearId))
             .orderBy(asc(terms.sequenceNumber))
         : [],
-      yearId ? finalWeights(fromSchoolId, yearId) : new Map<string, number>(),
+      yearId ? finalOf(fromSchoolId, yearId) : null,
       db
         .select()
         .from(gradingScales)
@@ -245,7 +262,7 @@ export const setupCopyService = {
         .where(and(eq(passRules.schoolId, fromSchoolId), eq(passRules.isActive, true))),
       yearId
         ? db
-            .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, gradingScaleId: classResultDefaults.gradingScaleId })
+            .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, noPassFail: classResultDefaults.noPassFail, gradingScaleId: classResultDefaults.gradingScaleId })
             .from(classResultDefaults)
             .where(and(eq(classResultDefaults.schoolId, fromSchoolId), eq(classResultDefaults.academicYearId, yearId)))
         : [],
@@ -294,20 +311,23 @@ export const setupCopyService = {
       else if (typeRows.length === 0 && GRADED_ONLY_SUBJECTS.has(s)) typeOf[s] = "Co-curricular";
     }
 
-    const known = termRows.map((t) => weights.get(t.id));
-    const usable = known.reduce<number>((a, w) => a + (w ?? 0), 0) === 100 && known.every((w) => w === undefined || Number.isInteger(w));
-    const even = wholeWeights(Math.max(1, termRows.length));
+    const made = finalForDraft(final, termRows.map((t) => t.id));
+    if (made.lost) left.push("How the final result is made.");
     const termList = termRows.map((t, i) => ({
       name: t.name,
       startDate: t.startDate,
       endDate: t.endDate,
-      weightage: usable ? (known[i] ?? 0) : even[i]!,
+      weightage: made.weights[i]!,
     }));
 
     // What Exam setup says every class uses, as results read it; else the scale marked as usual.
     const everywhere = defaults.find((d) => d.classId === null);
     const scale = scaleRows.find((x) => x.id === everywhere?.gradingScaleId) ?? scaleRows[0];
-    if (defaults.some((d) => d.classId !== null)) left.push("A pass rule or grading scale only some classes use.");
+    const noPassFail = (classId: string) => {
+      const own = defaults.find((d) => d.classId === classId);
+      return own?.noPassFail || (!own?.passRuleId && !!everywhere?.noPassFail);
+    };
+    if (defaults.some((d) => d.classId !== null && (d.passRuleId || d.gradingScaleId))) left.push("A pass rule or grading scale only some classes use.");
     const bands = scale
       ? await db.select().from(gradingScaleBands).where(eq(gradingScaleBands.gradingScaleId, scale.id)).orderBy(desc(gradingScaleBands.minMarks))
       : [];
@@ -330,9 +350,11 @@ export const setupCopyService = {
           sections: secs.length ? secs : ["A"],
           subjects: own.map((m) => m.subject),
           electives: own.filter((m) => m.elective).map((m) => m.subject),
+          ...(noPassFail(c.id) ? { noPassFail: true } : {}),
         };
       }),
       terms: from ? moveTerms(termList, from, to) : termsFor("two_terms", to),
+      ...(from && termList.length ? { finalBy: made.by } : {}),
       calendar,
       subjectTypes: types,
       typeOf,

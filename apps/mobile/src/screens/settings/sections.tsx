@@ -148,7 +148,7 @@ function AttendanceSection() {
     thresholdPercentage: p?.thresholdPercentage ?? null,
     lateArrivalMinutes: p?.lateArrivalMinutes ?? 15,
     lateCountsAsPresent: p?.lateCountsAsPresent ?? true,
-    familyRankingVisible: p?.familyRankingVisible ?? false,
+    familyRankingVisible: p?.familyRankingVisible ?? true,
   } as const;
   const canWrite = has("attendance:update") && loaded;
   const save = (patch: Partial<typeof cur>) =>
@@ -695,7 +695,7 @@ function StaffSection() {
             kind="page"
             icon="clock"
             label="Start times"
-            value={`${s.checkIn.startsAt.teaching} · ${s.checkIn.startsAt.office} · ${s.checkIn.spareMinutes} min grace`}
+            value={`${s.checkIn.teachersFromTimetable && s.hasTimetable ? "Timetable" : s.checkIn.startsAt.teaching} · ${s.checkIn.startsAt.office} · ${s.checkIn.spareMinutes} min grace`}
             onPress={go("/staff-days/check-in")}
           />
         </Group>

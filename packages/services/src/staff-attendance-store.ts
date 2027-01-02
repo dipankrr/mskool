@@ -85,6 +85,9 @@ export async function attendanceSettings(tx: Reader, b: Branch) {
       placeRadius: staffAttendanceSettings.placeRadius,
       teachingStartsAt: staffAttendanceSettings.teachingStartsAt,
       officeStartsAt: staffAttendanceSettings.officeStartsAt,
+      teachingDayStarts: staffAttendanceSettings.teachingDayStarts,
+      officeDayStarts: staffAttendanceSettings.officeDayStarts,
+      teachersFromTimetable: staffAttendanceSettings.teachersFromTimetable,
       spareMinutes: staffAttendanceSettings.spareMinutes,
     })
     .from(staffAttendanceSettings)
@@ -294,7 +297,7 @@ export async function openBook(tx: Reader, b: Branch, userId: string, range: { f
   const [marksOf, leavesOf, profilesOf, balancesOf] = [byStaff(marks), byStaff(leaves), byStaff(profiles), byStaff(balances)];
   const full: BookPerson[] = people.map((p) => ({
     ...p,
-    profiles: (profilesOf.get(p.staffId) ?? []).map((r) => ({ from: r.effectiveFrom, group: r.group, weekdays: r.weekdays })),
+    profiles: (profilesOf.get(p.staffId) ?? []).map((r) => ({ from: r.effectiveFrom, group: r.group, weekdays: r.weekdays, starts: r.starts })),
     marks: new Map(
       (marksOf.get(p.staffId) ?? []).flatMap((r) => {
         const mark = toMark(r);

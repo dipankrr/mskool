@@ -20,7 +20,7 @@ import { SegmentBar } from "../../components/segment-bar";
 import { Skeleton } from "../../components/skeleton";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveBranchName } from "../../hooks/use-active-context";
+import { useActiveSchoolName } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
 import { Alert } from "../../lib/alert";
@@ -156,7 +156,7 @@ function Body({
   setDraft: SetDraft;
   onSheet: (sheet: Sheet) => void;
 }) {
-  const school = useActiveBranchName() ?? "";
+  const school = useActiveSchoolName() ?? "";
   const tone = STATE_TONE[n.state];
   const at = n.publishAt ?? (n.state === "sent" ? n.createdAt : null);
   const ahead = n.state === "scheduled" || n.state === "waiting" || n.state === "returned";

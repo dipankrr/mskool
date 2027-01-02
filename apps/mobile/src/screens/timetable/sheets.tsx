@@ -40,6 +40,7 @@ import {
 import { timetableCopy as c } from "./timetable-copy";
 import { BLUE, BLUE_TINT, INDIGO, INDIGO_TINT, PRESSED, RED, RED_TINT, type LessonTone } from "./tones";
 import type { Model } from "./use-model";
+import { dueLines } from "./words";
 
 /** What the one sheet of the screen is showing. */
 export type Sheet =
@@ -513,6 +514,8 @@ export function ReviewSheet({ model, ids, today, minute, close, open, act }: She
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     open({ is: "done", date: pick, first, now: pick <= today });
     void utils.assignment.invalidate();
+    // When teachers are due can come from the timetable.
+    void utils.staffAttendance.invalidate();
     await model.reload();
   };
 
@@ -594,6 +597,12 @@ export function ReviewSheet({ model, ids, today, minute, close, open, act }: She
             </ThemedText>
           ))}
           <ThemedText style={[styles.noteLine, { color: colors.muted }]}>{`\n${c.keepAccess}`}</ThemedText>
+        </Note>
+      ) : null}
+      {got?.dueChanges.length ? (
+        <Note icon="clock" tint={colors.canvas} ink={colors.ink}>
+          <ThemedText style={[styles.noteStrong, { color: colors.ink }]}>{c.dueChanges(got.dueChanges.length)}</ThemedText>
+          <ThemedText style={[styles.noteLine, { color: colors.ink }]}>{`\n${dueLines(got.dueChanges).join("\n")}`}</ThemedText>
         </Note>
       ) : null}
       {bundle.upcoming[0] ? <Note icon="calendar" tint={INDIGO_TINT} ink="#3730A3">{c.waiting(formatShortWeekday(bundle.upcoming[0].effectiveFrom))}</Note> : null}

@@ -181,6 +181,7 @@ const hubCopyEn = {
     place: "School location",
     placeSet: (m: number) => `Set · ${m} m`,
     startTimes: "Start times",
+    timesTimetable: (b: string, g: number) => `Teaching from the timetable · Office ${b} · ${g} min grace`,
     times: (a: string, b: string, g: number) => `Teaching ${a} · Office ${b} · ${g} min grace`,
     payDue: "Salary due day",
     payDueOn: (n: number) => `${ord(n)} of next month`,

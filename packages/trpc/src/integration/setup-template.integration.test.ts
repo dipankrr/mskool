@@ -1,8 +1,9 @@
-import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft } from "@repo/contracts/setup-template";
+import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft, type FinalBy } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
   academicCalendar,
   academicYears,
+  attendancePolicies,
   classes,
   classResultDefaults,
   classSubjectMappings,
@@ -14,10 +15,11 @@ import {
   sections,
   subjects,
   terms,
+  timetables,
   user,
 } from "@repo/db/schema";
 import { academicService, organizationService, resultSetupService, setupFeesService, setupService, setupTemplateService } from "@repo/services";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -62,7 +64,9 @@ beforeAll(async () => {
 });
 
 describe("Create all of it", () => {
-  const draft = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 8, sectionsPerClass: 2 }, session);
+  const plain = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 8, sectionsPerClass: 2 }, session);
+  // A new class and the one the school already had (VI) have no pass or fail.
+  const draft = { ...plain, classes: plain.classes.map((c) => (c.order === 1 || c.order === 6 ? { ...c, noPassFail: true } : c)) };
 
   it("creates the draft, keeping the class the school already had", async () => {
     const out = await setupTemplateService.applyTemplate(w.scope, w.adminId, draft);
@@ -94,6 +98,8 @@ describe("Create all of it", () => {
     ]);
     const defaults = await resultSetupService.listClassDefaults(w.scope, w.yearId);
     expect(defaults.find((d) => d.classId === null)?.passRuleId).toBeTruthy();
+    const none = await db.select({ id: classes.id }).from(classes).where(and(eq(classes.schoolId, w.schoolId), inArray(classes.numericOrder, [1, 6])));
+    expect(defaults.filter((d) => d.noPassFail).map((d) => d.classId).sort()).toEqual(none.map((c) => c.id).sort());
   });
 
   it("a second run creates nothing", async () => {
@@ -141,6 +147,28 @@ describe("Create all of it", () => {
     expect(over.answered).toBe(false);
     expect(over.steps.find((s) => s.key === "school.details")?.state).not.toBe("skip");
     expect(over.steps.find((s) => s.key === "session.classes")?.state).toBe("done");
+  });
+
+  it("reads who marks and the timetable from the records, and remembers what was looked over", async () => {
+    const step = async (key: string) => (await setupService.getStatus(w.scope)).steps.find((s) => s.key === key)!;
+    expect(await step("golive.whoMarks")).toMatchObject({ counted: true, fact: "Each section's own teachers" });
+    await setupService.skip(w.scope, w.adminId, { step: "golive.defaults" });
+    expect(await step("golive.defaults")).toMatchObject({ state: "done", fact: "You looked these over" });
+    expect(await step("people.timetable")).toMatchObject({ later: true, counted: false });
+
+    const own = { organizationId: w.scope.organizationId, schoolId: w.schoolId };
+    await db.insert(attendancePolicies).values({ ...own, whoMarks: "timetable" });
+    expect(await step("golive.whoMarks")).toMatchObject({ state: "done", fact: "Whoever the timetable says" });
+    expect(await step("people.timetable")).toMatchObject({ later: false, counted: true });
+    const table = { ...own, academicYearId: w.yearId, setup: {} as never };
+    await db.insert(timetables).values({ ...table, status: "draft" });
+    expect((await step("people.timetable")).fact).toBe("Started, not published yet");
+    await db.insert(timetables).values({ ...table, status: "published", effectiveFrom: "2026-12-20", publishedAt: new Date() });
+    expect((await step("people.timetable")).state).toBe("done");
+
+    await db.delete(timetables).where(eq(timetables.schoolId, w.schoolId));
+    await db.delete(attendancePolicies).where(eq(attendancePolicies.schoolId, w.schoolId));
+    await setupService.unskip(w.scope, { step: "golive.defaults" });
   });
 
   it("checks the draft's terms only when it will write them", async () => {
@@ -210,6 +238,37 @@ describe("a school that started on its own", () => {
     expect(amounts).toHaveLength(12);
     expect(new Set(amounts.map((a) => a.amount))).toEqual(new Set(["700.00"]));
   });
+
+  it("a finished term left out of the final result: what counts is saved, and its marks aren't asked for", async () => {
+    const final = async (weights: number[], code: string, finalBy?: FinalBy) => {
+      const { scope, yearId } = await emptySchool(`Left out ${code}`, code);
+      await setupService.saveAnswers(scope, w.adminId, { answers: { oldDues: "no", examHeld: "yes" }, onMskoolFrom: "2027-01-10" });
+      const answers = { ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 1, sectionsPerClass: 1, ...(weights.length === 3 ? { exams: "three_terms" as const } : {}) };
+      const draft = buildTemplateDraft(answers, session);
+      await setupTemplateService.applyTemplate(scope, w.adminId, { ...draft, ...(finalBy ? { finalBy } : {}), terms: draft.terms.map((t, i) => ({ ...t, weightage: weights[i]! })) });
+      const made = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, yearId)).orderBy(terms.sequenceNumber);
+      const setup = await resultSetupService.getSetup(scope, { academicYearId: yearId, forClassId: null, kind: "final", termId: null, examId: null });
+      const step = (await setupService.getStatus(scope)).steps.find((x) => x.key === "before.termOneMarks");
+      return {
+        choice: setup?.choice,
+        lines: setup?.lines.map((l) => [made.findIndex((m) => "termId" in l.sources[0]! && m.id === l.sources[0].termId), l.weight === null ? null : Number(l.weight)]),
+        step: [step?.state, step?.fact],
+      };
+    };
+    const [two, last, three, both] = [await final([0, 100], "LO1"), await final([100, 0], "LO2"), await final([0, 40, 60], "LO3"), await final([40, 60], "LO4")];
+    expect(two).toEqual({ choice: "one_only", lines: [[1, null]], step: ["def", "Left out of the final result: Term 1"] });
+    // The term that counts isn't the last one: it must still be the one that counts.
+    expect(last).toMatchObject({ choice: "one_only", lines: [[0, null]], step: ["wait", expect.any(String)] });
+    // Terms 1 and 2 are both over by 10 January and only the first is left out: Term 2 still needs its marks.
+    expect(three).toMatchObject({ choice: "weighted", lines: [[1, 40], [2, 60]], step: ["wait", expect.any(String)] });
+    expect(both).toMatchObject({ choice: "weighted", lines: [[0, 40], [1, 60]], step: ["wait", expect.any(String)] });
+    // The other answers. Weights left over from before the switch don't matter.
+    const [average, some, lastOnly, later] = [await final([30, 30, 50], "LO5", "average"), await final([0, 50, 50], "LO6", "average"), await final([30, 30, 50], "LO7", "last"), await final([40, 60], "LO8", "later")];
+    expect(average).toMatchObject({ choice: "average", lines: [[0, null], [1, null], [2, null]] });
+    expect(some).toMatchObject({ choice: "average", lines: [[1, null], [2, null]] });
+    expect(lastOnly).toMatchObject({ choice: "one_only", lines: [[2, null]], step: ["def", expect.stringContaining("Term 1")] });
+    expect(later.choice).toBeUndefined();
+  }, 60_000);
 
   it("a Create that stopped halfway is finished by creating again", async () => {
     const { scope, yearId } = await emptySchool("Halfway", "HLF");

@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangleIcon, CalendarClockIcon, CheckIcon, CircleDashedIcon, UserMinusIcon, UserPlusIcon, UserXIcon } from "lucide-react";
+import { AlertTriangleIcon, CalendarClockIcon, CheckIcon, CircleDashedIcon, ClockIcon, UserMinusIcon, UserPlusIcon, UserXIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -11,7 +11,8 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { publishCopy as c } from "./copy/publish";
-import { useDesk } from "./desk";
+import { clockAp, dayNames, useDesk } from "./desk";
+import { dueRuns } from "./views-logic";
 import { DeskDialog, Seg, btn, fmtDay, inputClass } from "./page-parts";
 import { todayLocal, useTimetable } from "./use-timetable";
 
@@ -127,6 +128,13 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
                 <More items={check.add} show={3}>{(x) => <div key={say(x)} className="py-0.5">{say(x)}</div>}</More>
               </Line>
             ) : null}
+            {check.dueChanges.length ? (
+              <Line icon={<ClockIcon className="text-caution" />} title={c.due(check.dueChanges.length)} body={c.dueBody}>
+                <More items={check.dueChanges} show={4}>
+                  {(x) => <div key={x.staffId} className="py-0.5">{c.dueLine(x.name, dueRuns(x.days).map((r) => c.dueWas(dayNames(r.weekdays), clockAp(minutes(r.after)), clockAp(minutes(r.before)))).join("; "))}</div>}
+                </More>
+              </Line>
+            ) : null}
             {unstaffed ? <Line icon={<UserXIcon className="text-caution" />} title={c.unstaffed(unstaffed)} body={c.unstaffedBody} /> : null}
             {check.emptyPeriods || check.blankSectionIds.length ? (
               <Line
@@ -155,6 +163,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+const minutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 const names = (ids: readonly string[], of: (id: string) => string) => ids.slice(0, 4).map(of).join(", ");
 
 function Line({ icon, title, body, right, children }: { icon: ReactNode; title: string; body?: string; right?: ReactNode; children?: ReactNode }) {

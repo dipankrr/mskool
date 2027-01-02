@@ -4,14 +4,17 @@ import { db } from "@repo/db";
 import {
   academicCalendar,
   academicYears,
+  attendancePolicies,
   classes,
   classSubjectMappings,
   dailyAttendanceStatus,
+  exams,
   examSubjectSchedules,
   studentOptionalFeeSubscriptions,
   feeHeads,
   feeOldClasses,
   feePayments,
+  feePrintSettings,
   feeSessionSettings,
   feeStructureLines,
   feeStructures,
@@ -22,6 +25,9 @@ import {
   payrollWays,
   receiptNumberSequences,
   reportCardTemplates,
+  resultSetupLines,
+  resultSetupLineSources,
+  resultSetups,
   roleAssignments,
   schools,
   schoolSetup,
@@ -41,9 +47,10 @@ import {
   subjects,
   subjectTypes,
   terms,
+  timetables,
 } from "@repo/db/schema";
-import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, sql, type SQLWrapper } from "drizzle-orm";
-import { assertFirstDayFree, requireSchoolId } from "./academic.service";
+import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
+import { assertFirstDayFree, requireSchoolId, setFeesStartFor } from "./academic.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { refuse } from "./service-error";
@@ -82,7 +89,7 @@ async function currentSession(schoolId: string) {
 async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffAttendance" | "payroll">> {
   const [[att], [pay], [way], totals] = await Promise.all([
     db
-      .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay })
+      .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay, teachingStartsAt: staffAttendanceSettings.teachingStartsAt, officeStartsAt: staffAttendanceSettings.officeStartsAt, teachersFromTimetable: staffAttendanceSettings.teachersFromTimetable })
       .from(staffAttendanceSettings)
       .where(eq(staffAttendanceSettings.schoolId, schoolId)),
     db
@@ -113,7 +120,7 @@ async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffA
     }),
   ]);
   return {
-    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: totals.taken, calendarChanges: totals.changes, leaveTypes: totals.types, checkIn: att.way !== "off" } : null,
+    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: totals.taken, calendarChanges: totals.changes, leaveTypes: totals.types, checkIn: att.way !== "off", teachingStartsAt: att.teachingStartsAt, officeStartsAt: att.officeStartsAt, teachersFromTimetable: att.teachersFromTimetable } : null,
     payroll: pay ? { ...pay, full: way?.way === "full", noSalary: totals.noSalary } : null,
   };
 }
@@ -138,11 +145,13 @@ async function loadFacts(schoolId: string) {
     activeClasses,
     totals,
     staffPay,
+    [marking],
   ] = await Promise.all([
     currentSession(schoolId),
     db
     .select({
       phone: schools.phone,
+      logo: feePrintSettings.logoObjectId,
       city: schools.city,
       prefix: schools.admissionNumberPrefix,
       digits: schools.admissionNumberDigits,
@@ -150,6 +159,8 @@ async function loadFacts(schoolId: string) {
       classTeachersEnabled: schools.classTeachersEnabled,
     })
     .from(schools)
+    // One row a branch (ADR-099).
+    .leftJoin(feePrintSettings, eq(feePrintSettings.schoolId, schools.id))
     .where(eq(schools.id, schoolId)),
     db.select().from(schoolSetup).where(eq(schoolSetup.schoolId, schoolId)),
     db.select({ step: setupStepSkips.step, academicYearId: setupStepSkips.academicYearId }).from(setupStepSkips).where(eq(setupStepSkips.schoolId, schoolId)),
@@ -175,6 +186,10 @@ async function loadFacts(schoolId: string) {
       payments: db.select({ total: count() }).from(feePayments).where(bySchool(feePayments)),
     }),
     staffPayFacts(schoolId),
+    db
+      .select({ who: attendancePolicies.whoMarks, mode: attendancePolicies.markingMode })
+      .from(attendancePolicies)
+      .where(eq(attendancePolicies.schoolId, schoolId)),
   ]);
   const classIds = activeClasses.map((c) => c.id);
   const paymentCount = totals.payments;
@@ -189,6 +204,7 @@ async function loadFacts(schoolId: string) {
     school: {
       phone: Boolean(school?.phone),
       address: Boolean(school?.city),
+      logo: Boolean(school?.logo),
       admissionFormatSet: Boolean(school && (school.prefix !== "" || school.digits != null || school.start != null)),
       classTeachersEnabled: Boolean(school?.classTeachersEnabled),
     },
@@ -223,12 +239,16 @@ async function loadFacts(schoolId: string) {
     familiesJoined: 0,
     oldExams: 0,
     oldExamsMarked: 0,
+    pastTermsLeftOut: [],
     subjectTypeCount: totals.subjectTypes,
     gradingScaleCount: totals.gradingScales,
     passRuleCount: totals.passRules,
     reportCardDesigns: 0,
     sectionsBefore: 0,
     sectionsInUse: 0,
+    whoMarks: marking?.who ?? "section_teachers",
+    everyPeriod: marking?.mode === "period_wise",
+    timetable: "none",
     ...staffPay,
   };
 
@@ -237,7 +257,8 @@ async function loadFacts(schoolId: string) {
     const inYear = <T extends { schoolId: unknown; academicYearId: unknown }>(t: T) =>
       and(eq(t.schoolId as never, schoolId), eq(t.academicYearId as never, y));
 
-    const [sectionRows, mapped, enrolled, classTeacherSections, plans, feeSettings, before, addingOld, oldExams, sums] = await Promise.all([
+    const schoolFinal = and(inYear(resultSetups), eq(resultSetups.kind, "final"), isNull(resultSetups.classId));
+    const [sectionRows, mapped, enrolled, classTeacherSections, plans, feeSettings, before, addingOld, oldExams, pastTerms, sums] = await Promise.all([
       db
         .select({ id: sections.id, classId: sections.classId })
         .from(sections)
@@ -299,6 +320,27 @@ async function loadFacts(schoolId: string) {
             )
             .groupBy(examSubjectSchedules.examId)
         : Promise.resolve([]),
+      // Terms over before the first day, and whether the school's final result was set up without them.
+      session.onMskoolFrom
+        ? db
+            .select({
+              name: terms.name,
+              leftOut: sql<boolean>`${exists(
+                db.select({ one: sql`1` }).from(resultSetups).where(schoolFinal),
+              )} and ${notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(resultSetups)
+                  .innerJoin(resultSetupLines, eq(resultSetupLines.setupId, resultSetups.id))
+                  .innerJoin(resultSetupLineSources, eq(resultSetupLineSources.lineId, resultSetupLines.id))
+                  .leftJoin(exams, eq(exams.id, resultSetupLineSources.examId))
+                  .where(and(schoolFinal, or(eq(resultSetupLineSources.termId, terms.id), eq(exams.termId, terms.id)))),
+              )}`,
+            })
+            .from(terms)
+            .where(and(inYear(terms), lt(terms.endDate, session.onMskoolFrom)))
+            .orderBy(terms.sequenceNumber)
+        : Promise.resolve([]),
       numbers({
         terms: db.select({ total: count() }).from(terms).where(inYear(terms)),
         // Every (section, subject) the class studies.
@@ -354,6 +396,9 @@ async function loadFacts(schoolId: string) {
         // Only whether there is one.
         calendarDays: db.select({ one: sql`1` }).from(academicCalendar).where(inYear(academicCalendar)).limit(1),
         billed: db.select({ one: sql`1` }).from(studentFeeAssignments).where(inYear(studentFeeAssignments)).limit(1),
+        // One draft, and a row for each time it was published.
+        timetables: db.select({ total: count() }).from(timetables).where(inYear(timetables)),
+        published: db.select({ total: count() }).from(timetables).where(and(inYear(timetables), eq(timetables.status, "published"))),
         marked: db.select({ one: sql`1` }).from(dailyAttendanceStatus).where(inYear(dailyAttendanceStatus)).limit(1),
       }),
     ]);
@@ -367,6 +412,7 @@ async function loadFacts(schoolId: string) {
     const mappedSet = new Set(mapped.map((m) => m.classId));
     const planned = new Set(plans.map((p) => p.classId));
     const withClassTeacher = new Set(classTeacherSections.map((s) => s.sectionId));
+    facts.timetable = sums.published > 0 ? "published" : sums.timetables > 0 ? "draft" : "none";
     facts.termCount = sums.terms;
     facts.sectionCount = sectionRows.length;
     facts.classesNoSection = classIds.filter((id) => !sectioned.has(id)).length;
@@ -377,6 +423,7 @@ async function loadFacts(schoolId: string) {
     facts.familiesJoined = sums.joined;
     facts.oldExams = oldExams.length;
     facts.oldExamsMarked = oldExams.filter((e) => e.complete).length;
+    facts.pastTermsLeftOut = pastTerms.every((x) => x.leftOut) ? pastTerms.map((x) => x.name) : [];
     const peopled = new Set(enrolled.map((r) => r.classId));
     facts.teachingPairs = sums.pairs;
     facts.teachingPairsNoTeacher = Math.max(0, sums.pairs - sums.pairsTaught);
@@ -452,6 +499,9 @@ export const setupService = {
           // so no school-wide switch is needed any more (old "mark" answers too).
           .set({ onMskoolFrom: next, attendanceFromStart: false })
           .where(eq(academicYears.id, session.id));
+        if (next !== session.onMskoolFrom) {
+          await setFeesStartFor(tx, { ...session, organizationId: scope.organizationId, schoolId }, { from: session.onMskoolFrom, to: next });
+        }
       }
       const values = {
         organizationId: scope.organizationId,

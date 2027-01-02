@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { ThemedText } from "../../components/themed-text";
+import { formatClock } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { staffDaysCopy as c } from "./copy";
@@ -130,7 +131,7 @@ export function MarkSheet({
             onChange={(n) => setMark({ kind: "late", minutes: mark.minutes === Number(n) ? null : Number(n) })}
             testIDPrefix="late"
           />
-          <Hint>{t.lateNote}</Hint>
+          <Hint>{[person.checkIn?.due ? t.wasDue(formatClock(person.checkIn.due.at)) : null, t.lateNote].filter(Boolean).join(" ")}</Hint>
         </>
       ) : null}
       {leave?.kind === "half" ? (

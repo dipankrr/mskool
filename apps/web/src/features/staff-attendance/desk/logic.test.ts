@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { metres, num } from "./copy";
 import type { CalendarDay, LeaveType } from "./data";
-import { addMinutes, calendarRuns, draftOf, firstDraft, firstType, isChange, leftNote, letterOf, lettersOf, parsePlace, pasteDays, readDays, sortCheckIns, staffDiffer } from "./logic";
+import { calendarRuns, draftOf, firstDraft, firstType, isChange, leftNote, letterOf, lettersOf, parsePlace, pasteDays, readDays, sayStarts, sortCheckIns, staffDiffer } from "./logic";
 
 const type = (id: string, over: Partial<LeaveType> = {}): LeaveType => ({ id, name: id, kind: "normal", daysPerYear: 10, halfDays: true, everyDay: false, carryLimit: 0, archived: false, ...over });
 const casual = type("Casual");
@@ -90,8 +90,8 @@ describe("phone check-in", () => {
     expect([s.waiting, s.notIn, s.marked, s.leave, s.off].map((x) => x.length)).toEqual([2, 2, 2, 1, 1]);
   });
   it("writes times and distances", () => {
-    expect(addMinutes("09:00", 10)).toBe("09:10");
-    expect(addMinutes("23:55", 10)).toBe("00:05");
+    expect(sayStarts([null, "06:30", "06:30", null, null, null, "07:30"], (at) => at)).toBe("Mon, Tue 06:30, Sat 07:30");
+    expect(sayStarts(Array(7).fill(null), (at) => at)).toBe("");
     expect([metres(40), metres(1900), metres(13_000)]).toEqual(["40 m", "1.9 km", "13 km"]);
   });
 });

@@ -1,5 +1,5 @@
 import type { DataScope } from "@repo/authz";
-import { mainSubjectType, passRuleName, placeClasses, schoolBoardOf, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
+import { mainSubjectType, passRuleName, placeClasses, schoolBoardOf, type ApplyTemplateOutput, type FinalBy, type TemplateDraft } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
   academicCalendar,
@@ -83,29 +83,31 @@ function evenShare(index: number, n: number): string {
 }
 
 /**
- * The final result as the draft shows it: each term by its weight. Not for one
- * term, nor for a school that will never bring in Term 1 marks: there the
- * default (the last term alone) is the answer it was promised.
+ * The final result as the draft shows it: by each term's weight or all the same,
+ * without the ones left out (0%), or the last term alone. One term left counting
+ * is the result alone. Nothing to save for a school with a single term, or one
+ * that decides later.
  */
-async function saveFinalWeights(scope: DataScope, userId: string, yearId: string, made: { id: string; weight: number }[]) {
+async function saveFinal(scope: DataScope, userId: string, yearId: string, by: FinalBy, made: { id: string; weight: number; startDate: string }[]) {
+  if (by === "later") return;
   const [chosen] = await db
     .select({ id: resultSetups.id })
     .from(resultSetups)
     .where(and(eq(resultSetups.schoolId, requireSchoolId(scope)), eq(resultSetups.academicYearId, yearId), eq(resultSetups.kind, "final"), isNull(resultSetups.classId)))
     .limit(1);
   if (chosen) return;
-  const used = made.filter((t) => t.weight > 0);
-  if (used.length < 2 || used.reduce((a, t) => a + t.weight, 0) !== 100) return;
-  const [row] = await db.select({ answers: schoolSetup.answers }).from(schoolSetup).where(eq(schoolSetup.schoolId, requireSchoolId(scope)));
-  if (row?.answers.examHeld === "yes" && row.answers.termOneMarks === "never") return;
+  const used = by === "last" ? [...made].sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(-1) : made.filter((t) => t.weight > 0);
+  if (made.length < 2 || used.length === 0) return;
+  if (by === "weighted" && used.reduce((a, t) => a + t.weight, 0) !== 100) return;
+  const alone = used.length === 1;
   await resultSetupService.saveSetup(scope, userId, {
     academicYearId: yearId,
     forClassId: null,
     kind: "final",
     termId: null,
     examId: null,
-    choice: "weighted",
-    lines: used.map((t) => ({ sources: [{ termId: t.id }], best: null, partNames: null, subjectIds: null, weight: String(t.weight), mustPass: false })),
+    choice: alone ? "one_only" : by === "average" ? "average" : "weighted",
+    lines: used.map((t) => ({ sources: [{ termId: t.id }], best: null, partNames: null, subjectIds: null, weight: alone || by === "average" ? null : String(t.weight), mustPass: false })),
     display: "full_marks",
     rankBy: "percent",
     rankTies: "competition",
@@ -187,6 +189,8 @@ export const setupTemplateService = {
         .where(eq(classSubjectMappings.academicYearId, year.id)),
     ]);
 
+    // Each of the draft's classes, by the name it has there.
+    let classOf = new Map<string, string>();
     await db.transaction(async (tx) => {
       const org = scope.organizationId;
 
@@ -209,7 +213,7 @@ export const setupTemplateService = {
 
       // Classes, by name. New ones find their place among the school's own.
       const placed = placeClasses(existingClasses, draft.classes);
-      const classOf = new Map(placed.match);
+      classOf = new Map(placed.match);
       const newClasses = placed.fresh;
       // Upwards only, so the highest goes first and no two ever share a place.
       for (const m of [...placed.moves].sort((a, b) => b.order - a.order)) {
@@ -277,7 +281,7 @@ export const setupTemplateService = {
     // before an error is passed on, so a retry never meets writes in flight.
     const addTerms = async () => {
       if (draftTerms.length > 0) {
-        const made: { id: string; weight: number }[] = [];
+        const made: { id: string; weight: number; startDate: string }[] = [];
         for (const [i, t] of draftTerms.entries()) {
           const row = ourTerm(t) ?? await termService.createTerm(scope, {
             academicYearId: year.id,
@@ -289,10 +293,10 @@ export const setupTemplateService = {
             // The draft's weights belong to the final result, below.
             weightage: evenShare(i, draft.terms.length),
           });
-          made.push({ id: row.id, weight: t.weightage });
+          made.push({ id: row.id, weight: t.weightage, startDate: t.startDate });
           if (!ourTerm(t)) out.terms++;
         }
-        await saveFinalWeights(scope, userId, year.id, made);
+        await saveFinal(scope, userId, year.id, draft.finalBy ?? "weighted", made);
       }
     };
 
@@ -347,6 +351,12 @@ export const setupTemplateService = {
       // Every class uses it, unless the school already chose its defaults.
       const useEverywhere = async (passRuleId: string) => {
         const defaults = await resultSetupService.listClassDefaults(scope, year.id);
+        // The classes first: the school's row is what says this step is done.
+        for (const c of draft.classes) {
+          const forClassId = classOf.get(c.name);
+          if (!c.noPassFail || !forClassId || defaults.some((d) => d.classId === forClassId)) continue;
+          await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId, passRuleId: null, noPassFail: true, gradingScaleId: null });
+        }
         if (defaults.some((d) => d.classId === null)) return;
         await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId: null, passRuleId, gradingScaleId: null });
       };

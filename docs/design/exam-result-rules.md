@@ -315,7 +315,8 @@ There's no separate promotion rule. **Final passed = Promoted.** In the last cla
 ### 5.3 Named pass rules
 
 Named and reusable, like grading scales:
-1. **Each class has a default.**
+1. **Each class has a default:** a rule, or **No pass or fail** for all its exams, terms and final (ADR-134). That wins
+   over a rule picked on a result for every class; a rule picked on this class's own result wins over it.
 2. **Each result (exam, term or final) uses it, picks another, or picks "No pass/fail".** A unit test can pick No pass/fail, and the half-yearly can pick "ICSE Class 9".
 
 This replaces today's one form per class and the annual policy's own copy (`useOwnPassRules`).

@@ -17,8 +17,9 @@ import { ThemedText } from "../../../components/themed-text";
 import { useBranchMeta } from "../../../hooks/use-active-context";
 import { copy } from "../../../lib/copy";
 import { errorMessage } from "../../../lib/errors";
-import { emptyRuleForm, formOf, olderRuleLine, parseRuleForm, ruleLines } from "../../../lib/pass-rules";
+import { emptyRuleForm, formOf, gradeChoices, olderRuleLine, parseRuleForm, ruleLines } from "../../../lib/pass-rules";
 import type { PassRule, RuleForm, RuleFormErrors } from "../../../lib/pass-rules";
+import { trpc } from "../../../lib/trpc";
 import { colors } from "../../../theme/brand-admin";
 import { spacing, touch } from "../../../theme/tokens";
 import { QuietChip, SectionHead } from "../grading/ui";
@@ -47,6 +48,8 @@ const t = {
   school: "Whole school",
   noRule: "Papers' pass marks",
   olderRule: "Your older rule",
+  noPassFail: "No pass or fail",
+  noPassFailNote: "Marks and grades only, in every exam, term and the final",
   pickRule: (who: string) => `Pass rule for ${who}`,
   sameAsSchool: "Same as the school",
   inUse: "In use",
@@ -60,16 +63,17 @@ const t = {
   minSubjects: "Subjects to pass",
   mustPass: "Must pass, whatever the count",
   mustPassHelp: "Tap to add or remove.",
-  overall: "Overall at least",
-  overallHelp: "Blank for no overall minimum.",
-  failingGrades: "Grades that fail a graded subject",
-  failingGradesHelp: "Like E or E1, E2. Blank if no grade fails.",
+  overall: "Minimum total",
+  overallHelp: "Blank for no minimum.",
+  failingGrades: "Grades that count as a fail",
+  failingGradesHelp: "Only for subjects given a grade instead of marks. None picked: no grade fails.",
+  noScales: "Add a grading scale first.",
   grace: "Grace marks",
   graceHelp: "Rescues a near miss, up to these limits.",
   gracePer: "Up to, a subject",
   graceTotal: "Up to, in all",
   absentFails: "Absent fails a must-pass part",
-  exemptFull: "Exempt leaves the subject's full marks out",
+  exemptFull: "Don't count what a student is excused from",
   save: "Save rule",
   retire: "Retire this rule",
   retireBody: "Classes using it go back to the school's rule. Results already published keep theirs.",
@@ -102,8 +106,10 @@ export function PassRulesScreen() {
   const ruleName = (id: string | null) => (id ? (active.find((r) => r.id === id)?.name ?? null) : null);
   const classRows = [...(classes.data ?? [])].sort((a, b) => a.numericOrder - b.numericOrder || a.name.localeCompare(b.name));
   const defaultRows = defaults.data ?? [];
+  const noPassFail = (classId: string | null) => defaultRows.some((d) => d.classId === classId && d.noPassFail);
   const schoolRuleId = defaultRows.find((d) => d.classId === null)?.passRuleId ?? null;
   const classRuleId = (classId: string) => defaultRows.find((d) => d.classId === classId)?.passRuleId ?? null;
+  const schoolLabel = noPassFail(null) ? t.noPassFail : (ruleName(schoolRuleId) ?? noRule);
   const usedIds = new Set(defaultRows.map((d) => d.passRuleId).filter(Boolean));
 
   const frame = (children: ReactNode) => (
@@ -144,7 +150,8 @@ export function PassRulesScreen() {
   };
 
   const pickOptions = [
-    ...(picking?.classId ? [{ id: "__school", label: t.sameAsSchool, detail: ruleName(schoolRuleId) }] : [{ id: "__none", label: noRule }]),
+    ...(picking?.classId ? [{ id: "__school", label: t.sameAsSchool, detail: schoolLabel }] : [{ id: "__none", label: noRule }]),
+    { id: "__no_pass_fail", label: t.noPassFail, detail: t.noPassFailNote },
     ...active.map((r) => ({ id: r.id, label: r.name })),
   ];
 
@@ -153,7 +160,7 @@ export function PassRulesScreen() {
       {!scope.canUpdate ? <Notice tone="neutral" icon="info" message={t.denied} testID="pass-rules-readonly" /> : null}
       {actionError ? <Notice tone="critical" title="Not saved" message={errorMessage(actionError)} testID="pass-rules-action-error" /> : null}
 
-      {older && !schoolRuleId ? <Notice tone="neutral" icon="info" title={t.olderTitle} message={t.olderBody(olderRuleLine(older))} testID="pass-rules-older" /> : null}
+      {older && !schoolRuleId && !noPassFail(null) ? <Notice tone="neutral" icon="info" title={t.olderTitle} message={t.olderBody(olderRuleLine(older))} testID="pass-rules-older" /> : null}
 
       {active.length === 0 ? (
         <EmptyState icon="checkCircle" title={t.emptyTitle} message={t.emptyBody} testID="pass-rules-empty">
@@ -209,14 +216,15 @@ export function PassRulesScreen() {
         </>
       ) : null}
 
-      {active.length > 0 ? (
+      {active.length > 0 || defaultRows.length > 0 ? (
         <>
           <SectionHead title={t.defaultsHead} hint={t.defaultsHint} />
           {defaults.isError ? <ErrorCard cause={defaults.error} onRetry={() => void defaults.refetch()} testID="pass-rules-defaults-error" /> : null}
           <Card padless testID="pass-rules-defaults">
             {[{ id: null as string | null, name: t.school }, ...classRows.map((c) => ({ id: c.id as string | null, name: c.name }))].map((row, index) => {
-              const own = row.id ? classRuleId(row.id) : schoolRuleId;
-              const value = own ? ruleName(own) : row.id ? (ruleName(schoolRuleId) ?? noRule) : noRule;
+              const ownRule = row.id ? classRuleId(row.id) : schoolRuleId;
+              const own = noPassFail(row.id) || ownRule;
+              const value = noPassFail(row.id) ? t.noPassFail : ((ownRule && ruleName(ownRule)) || schoolLabel);
               return (
                 <Pressable
                   key={row.id ?? "school"}
@@ -244,7 +252,7 @@ export function PassRulesScreen() {
         visible={picking !== null}
         title={picking ? t.pickRule(picking.name) : ""}
         options={pickOptions}
-        currentId={(picking?.classId ? classRuleId(picking.classId) : schoolRuleId) ?? (picking?.classId ? "__school" : "__none")}
+        currentId={picking && noPassFail(picking.classId) ? "__no_pass_fail" : (picking?.classId ? classRuleId(picking.classId) : schoolRuleId) ?? (picking?.classId ? "__school" : "__none")}
         onSelect={(id) => {
           const target = picking;
           setPicking(null);
@@ -253,7 +261,7 @@ export function PassRulesScreen() {
           const keepScale = defaultRows.find((d) => d.classId === target.classId)?.gradingScaleId ?? null;
           setActionError(null);
           actions.saveDefaults
-            .mutateAsync({ ...actions.args, academicYearId: scope.academicYear?.id ?? "", forClassId: target.classId, passRuleId, gradingScaleId: keepScale })
+            .mutateAsync({ ...actions.args, academicYearId: scope.academicYear?.id ?? "", forClassId: target.classId, passRuleId, noPassFail: id === "__no_pass_fail", gradingScaleId: keepScale })
             .catch(setActionError);
         }}
         onDismiss={() => setPicking(null)}
@@ -274,6 +282,9 @@ export function PassRulesScreen() {
 function RuleSheet({ rule, subjects, onClose }: { rule: PassRule | null; subjects: { id: string; name: string }[]; onClose: () => void }) {
   const actions = useSetupActions();
   const [form, setForm] = useState<RuleForm>(() => (rule ? formOf(rule) : emptyRuleForm()));
+  const { args, scope } = useSetupArgs();
+  const scales = trpc.exam.gradingScales.list.useQuery(args, { enabled: Boolean(args.organizationId) && scope.canRead, staleTime: 60_000 });
+  const grades = gradeChoices(scales.data ?? [], rule?.failingGrades ?? []);
   const [errors, setErrors] = useState<RuleFormErrors>({});
   const [serverError, setServerError] = useState<unknown>(null);
   const [confirmRetire, setConfirmRetire] = useState(false);
@@ -366,7 +377,30 @@ function RuleSheet({ rule, subjects, onClose }: { rule: PassRule | null; subject
           </View>
         </View>
         <FormField label={t.overall} value={form.overallPercentMin} onChangeText={(v) => set("overallPercentMin", v)} suffix="%" keyboardType="decimal-pad" help={t.overallHelp} error={errors.overallPercentMin} testID="pass-rule-overall" />
-        <FormField label={t.failingGrades} value={form.failingGrades} onChangeText={(v) => set("failingGrades", v)} autoCapitalize="characters" help={t.failingGradesHelp} testID="pass-rule-failing-grades" />
+        <View style={styles.gapSm}>
+          <ThemedText variant="bodyStrong">{t.failingGrades}</ThemedText>
+          <ThemedText variant="meta">{t.failingGradesHelp}</ThemedText>
+          {scales.isSuccess && grades.length === 0 ? <ThemedText variant="meta">{t.noScales}</ThemedText> : null}
+          <View style={styles.chips}>
+            {grades.map((grade) => {
+              const on = form.failingGrades.includes(grade);
+              return (
+                <Pressable
+                  key={grade}
+                  onPress={() => set("failingGrades", on ? form.failingGrades.filter((x) => x !== grade) : [...form.failingGrades, grade])}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  style={[styles.chip, on ? styles.chipOn : null]}
+                  testID={`pass-rule-fails-${grade}`}
+                >
+                  <ThemedText variant="meta" color={on ? colors.accentDeep : colors.ink}>
+                    {grade}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
         <SwitchRow label={t.grace} help={t.graceHelp} value={form.graceOn} onChange={(v) => set("graceOn", v)} testID="pass-rule-grace" />
         {form.graceOn ? (
           <View style={styles.pair}>
